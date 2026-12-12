@@ -125,7 +125,7 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 | Path | Contents |
 | --- | --- |
 | `celllapse/` | The model: encoding, training, generation, the count decoder, the scoring code. |
-| `figures/scripts/` | The scripts that draw the published figures. |
+| `figures/scripts/` | 65 files: `run_figure.py`, the 34 reached from a published figure through `figure_map.tsv`, and 30 upstream analyses that wrote intermediate tables or drew earlier versions of a panel. |
 | `figures/specs/` | Layout specs for the four composed figures. |
 | `figures/source_data/` | One folder per figure, holding the numbers plotted in it. |
 | `figures/rendered/` | The thirteen published figures, PDF and PNG. |
@@ -149,10 +149,29 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 
 ## Generate a withheld day
 
+Nothing in this section is needed to redraw a figure; the figures read only what is already
+in the checkout.
+
 ```bash
-export CELLLAPSE_DATA=/path/to/prepared/inputs   # AnnData inputs, one per time course
-export CELLLAPSE_WORK=/path/to/working/dir       # cache/, runs/ and scores/ are written here
+export CELLLAPSE_WORK=/path/to/working/dir   # cache/, runs/ and scores/ live here
+export CELLLAPSE_DATA=/path/to/study/dir     # the fixed inputs named below
 ```
+
+`CELLLAPSE_WORK/cache/<course>/` holds one prepared course, `vasc` or `ie`. It is built from
+the public counts of that course and is not redistributed here:
+
+| File | Contents |
+| --- | --- |
+| `obs.csv` | One row per cell, barcodes in the index, an integer `day` column and the cluster column named for that course in `interp_common.DATASETS`. |
+| `genes.json` | The gene symbols of the count matrix, in column order. |
+| `counts_csr.npz` | Raw integer counts, cells x genes, written by `scipy.sparse.save_npz` in the row order of `obs.csv`. |
+| `day_stats.npz` | `days`, `n`, `mean`, `det`: per sequenced day, the cell count and, for every gene, the mean log1p CP10k value and the fraction of cells it is detected in. |
+| `emb_modeC.npy` | The frozen-encoder embedding, cells x 1,600, written by `encode_modeC.py`. |
+
+`encode_modeC.py` is published as it ran and takes the inner-ear course only (`assert DS ==
+"ie"`); the blood-vessel embedding was carried over from the earlier round. It reads the
+encoder from `CELLLAPSE_DATA/stack_model/`. One read-out, the induction-window panels, also
+imports `stack_protocol_model` from `CELLLAPSE_DATA`.
 
 The trained folds are on the Hub, so no GPU training run is needed to generate a day.
 `fetch_weights.py` downloads a fold and writes it where `celllapse/` looks for it, together
@@ -185,9 +204,13 @@ primary data are redistributed here.
 - Inside `cluster_mirror/`, paths still carry `OrganoDynaSim_v2`, the project's former name,
   and some intermediate tables carry `StackOT`, the model's internal key, in column names.
   The figures and `figures/source_data/` use `CellLapse` throughout.
-- Arial is not redistributable and is not included. Point the `FD` variable in
-  `v7_compose.py` at your own copy to match the published type; otherwise matplotlib falls
-  back to its default sans-serif face.
+- Arial is not redistributable and is not included. The style module and the composer load
+  it from the directory it sat in on the machine the paper was produced on, so `run_figure.py`
+  substitutes a readable file: your own copy if `CELLLAPSE_FONT_DIR` points at a directory
+  holding `arial.ttf`, `arialbd.ttf`, `ariali.ttf` and `arialbi.ttf`, otherwise the DejaVu
+  face that ships with matplotlib, registered under the name the scripts ask for. It says on
+  stderr which file it used. With the stand-in the type differs from the published figures,
+  and the layout audit each script prints ends in `FAIL` on the font check alone.
 - Rebuilt figures are not byte-identical to `figures/rendered/`. Figure 3 matches in size and
   differs in about 2% of pixels from sub-pixel text placement. Figures 1 and 4 rebuild every
   panel the code draws, but the published versions also carry hand-drawn schematics

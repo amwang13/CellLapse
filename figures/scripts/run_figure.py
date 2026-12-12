@@ -18,6 +18,8 @@ Usage, from this directory:
     python run_figure.py fig1_overview.py
 """
 import builtins
+import copy
+import dataclasses
 import os
 import runpy
 import sys
@@ -88,6 +90,70 @@ for _mod, _name in (
 import numpy as np          # noqa: E402
 import pandas as pd         # noqa: E402
 import matplotlib           # noqa: E402
+from matplotlib import font_manager as _fm   # noqa: E402
+
+# The style module and the composer load Arial from the directory it sat in on the machine
+# the paper was produced on. Arial is not redistributable, so that directory is not in the
+# checkout and loading it would raise. Set CELLLAPSE_FONT_DIR to your own copy to match the
+# published type; otherwise a stand-in face shipped with matplotlib is used instead.
+FONT_DIR = os.environ.get("CELLLAPSE_FONT_DIR")
+_TTF = os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf")
+_STANDIN = {
+    "arial.ttf": "DejaVuSans.ttf", "arialbd.ttf": "DejaVuSans-Bold.ttf",
+    "ariali.ttf": "DejaVuSans-Oblique.ttf", "arialbi.ttf": "DejaVuSans-BoldOblique.ttf",
+}
+_said = set()
+
+
+def font_file(path):
+    """A readable font file for a recorded Arial path."""
+    if not isinstance(path, str) or os.path.exists(path):
+        return path
+    base = os.path.basename(path).lower()
+    if FONT_DIR:
+        own = os.path.join(FONT_DIR, os.path.basename(path))
+        if os.path.exists(own):
+            return own
+    sub = os.path.join(_TTF, _STANDIN.get(base, ""))
+    if _STANDIN.get(base) and os.path.exists(sub):
+        if base not in _said:
+            _said.add(base)
+            print(f"run_figure: {os.path.basename(path)} is not on this machine; using "
+                  f"{os.path.basename(sub)}. Set CELLLAPSE_FONT_DIR to your own Arial to "
+                  "match the published type.", file=sys.stderr)
+        return sub
+    return path
+
+
+_addfont = _fm.FontManager.addfont
+_ALIAS = {"arial.ttf": "Arial", "arialbd.ttf": "Arial",
+          "ariali.ttf": "Arial", "arialbi.ttf": "Arial"}
+
+
+def _addfont_substituted(self, path):
+    """Register the file, and when it stood in for a missing face, register it under the
+    name the scripts ask for as well, so matplotlib resolves that name instead of warning
+    once per text element."""
+    use = font_file(path)
+    out = _addfont(self, use)
+    name = _ALIAS.get(os.path.basename(str(path)).lower())
+    if name and use != path and self.ttflist:
+        entry = self.ttflist[-1]
+        try:                                   # FontEntry is a frozen dataclass
+            alias = dataclasses.replace(entry, name=name)
+        except Exception:
+            alias = copy.copy(entry)
+            try:
+                object.__setattr__(alias, "name", name)
+            except Exception:
+                alias = None
+        if alias is not None:
+            self.ttflist.append(alias)
+            self._findfont_cached.cache_clear()
+    return out
+
+
+_fm.FontManager.addfont = _addfont_substituted
 
 matplotlib.use(os.environ.get("MPLBACKEND", "Agg"))
 import matplotlib.figure    # noqa: E402
@@ -169,6 +235,24 @@ if _fz is not None:
 
     _patch_save(_DOC)
     _patch_save(_fz.Pixmap)
+
+    _insert_font = _fz.Page.insert_font
+
+    def _insert_font_substituted(self, *a, **k):
+        if "fontfile" in k:
+            k["fontfile"] = font_file(k["fontfile"])
+        return _insert_font(self, *a, **k)
+
+    _fz.Page.insert_font = _insert_font_substituted
+
+    _FzFont = _fz.Font
+
+    def _font_substituted(*a, **k):
+        if "fontfile" in k:
+            k["fontfile"] = font_file(k["fontfile"])
+        return _FzFont(*a, **k)
+
+    _fz.Font = _font_substituted
 
 
 if __name__ == "__main__":
