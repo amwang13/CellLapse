@@ -209,8 +209,9 @@ primary data are redistributed here.
   substitutes a readable file: your own copy if `CELLLAPSE_FONT_DIR` points at a directory
   holding `arial.ttf`, `arialbd.ttf`, `ariali.ttf` and `arialbi.ttf`, otherwise the DejaVu
   face that ships with matplotlib, registered under the name the scripts ask for. It says on
-  stderr which file it used. With the stand-in the type differs from the published figures,
-  and the layout audit each script prints ends in `FAIL` on the font check alone.
+  stderr which file it used. The stand-in is wider than Arial, so the figure differs from the
+  published one and the layout audit each script prints reports `FAIL`, on the font and
+  sometimes on labels that then overlap.
 - Rebuilt figures are not byte-identical to `figures/rendered/`. Figure 3 matches in size and
   differs in about 2% of pixels from sub-pixel text placement. Figures 1 and 4 rebuild every
   panel the code draws, but the published versions also carry hand-drawn schematics
