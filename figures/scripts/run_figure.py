@@ -29,6 +29,11 @@ MAP = (
     ("/u/scratch/a/amwang/", os.path.join(MIRROR, "scratch_amwang") + os.sep),
 )
 
+# One script reaches a data directory by a path relative to its own, which lands outside
+# figures/ in the checkout. Send that to the same place its absolute form goes.
+LEGACY = os.path.join(ROOT, "OrganoDynaSim_v2")
+LEGACY_TO = os.path.join(MIRROR, "BarbaraCell", "OrganoDynaSim_v2")
+
 
 def remap(p):
     """Return p with a recorded machine prefix replaced by its place in the checkout."""
@@ -38,8 +43,11 @@ def remap(p):
         return p
     if not isinstance(s, str):
         return p
-    if s.startswith(MIRROR):
-        return s          # already redirected; a second pass must not fire
+    full = s if os.path.isabs(s) else os.path.abspath(s)
+    if full == LEGACY or full.startswith(LEGACY + os.sep):
+        return LEGACY_TO + full[len(LEGACY):]
+    if full == ROOT or full.startswith(ROOT + os.sep):
+        return s          # already inside the checkout; a second pass must not fire
     for old, new in MAP:
         if s.startswith(old):
             return new + s[len(old):]

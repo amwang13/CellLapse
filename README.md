@@ -6,6 +6,9 @@ course that were never sequenced.
 Model code, the scripts that draw every figure in the paper, and the numbers behind each
 figure.
 
+Paper: *CellLapse reconstructs single-cell transcriptomes from sparsely sampled developmental
+time courses*.
+
 Trained weights: [huggingface.co/amwang13/CellLapse](https://huggingface.co/amwang13/CellLapse)
 
 <p align="center">
@@ -57,8 +60,9 @@ cd figures/scripts
 python run_figure.py fig1_overview.py
 ```
 
-Everything a run needs is in the repository, and everything it writes goes under
-`cluster_mirror/`, so `figures/rendered/` is never touched.
+Everything a run needs is in the repository. A rerun writes its own copies next to the
+inputs it read, under `cluster_mirror/` and `figures/`; the published figures in
+`figures/rendered/` are never overwritten.
 
 The four main figures are drawn as parts and then composed:
 
@@ -125,7 +129,7 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 | `figures/rendered/` | The thirteen published figures, PDF and PNG. |
 | `figures/figure_map.tsv` | Figure, scripts, spec, parts, source data. |
 | `figures/RESULTS/` | Per-fold score tables and cell sets the figure scripts read. |
-| `cluster_mirror/` | The 104 intermediate files the figures read, under the paths the scripts name. |
+| `cluster_mirror/` | The 106 intermediate files the figures read, under the paths the scripts name. |
 | `results/` | The supplementary tables. See `results/README.md`. |
 
 ### Model files
@@ -166,9 +170,9 @@ primary data are redistributed here.
 - `run_figure.py` is the only file written for this release. The figure scripts carry the
   absolute paths of the machine they were run on, and are published unedited as the record of
   how each figure was made; the launcher redirects those paths into the checkout.
-- `OrganoDynaSim_v2` is the project's former name, kept because paths resolve through it.
-  Intermediate tables still carry `StackOT`, the model's internal key, in some column names.
-  Figures and `figures/source_data/` use `CellLapse` throughout.
+- Inside `cluster_mirror/`, paths still carry `OrganoDynaSim_v2`, the project's former name,
+  and some intermediate tables carry `StackOT`, the model's internal key, in column names.
+  The figures and `figures/source_data/` use `CellLapse` throughout.
 - Arial is not redistributable and is not included. Point the `FD` variable in
   `v7_compose.py` at your own copy to match the published type; otherwise matplotlib falls
   back to its default sans-serif face.
