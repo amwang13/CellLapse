@@ -8,6 +8,10 @@ figure.
 
 Trained weights: [huggingface.co/amwang13/CellLapse](https://huggingface.co/amwang13/CellLapse)
 
+<p align="center">
+  <img src="figures/rendered/Figure1.png" alt="Days 0, 6 and 21 are sequenced; CellLapse generates the days in between, as counts, for the full output gene set" width="760">
+</p>
+
 ---
 
 ## What it does
