@@ -38,6 +38,8 @@ def remap(p):
         return p
     if not isinstance(s, str):
         return p
+    if s.startswith(MIRROR):
+        return s          # already redirected; a second pass must not fire
     for old, new in MAP:
         if s.startswith(old):
             return new + s[len(old):]
@@ -64,7 +66,7 @@ builtins.open = _open_remapped
 
 for _mod, _name in (
     (os.path, "exists"), (os.path, "isfile"), (os.path, "isdir"), (os.path, "getsize"),
-    (os, "listdir"), (os, "makedirs"), (os, "remove"),
+    (os, "listdir"), (os, "makedirs"), (os, "remove"), (os, "chdir"),
 ):
     _orig = getattr(_mod, _name)
 
@@ -166,5 +168,10 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     target = sys.argv[1]
     sys.argv = sys.argv[1:]
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, _here)
+    # Two scripts chdir into the scripts directory of the machine the paper was produced on
+    # and import from it. The redirect sends them here, so keep this directory importable
+    # from wherever they land, and keep the model package importable too.
+    sys.path.insert(0, os.path.join(ROOT, "celllapse"))
     runpy.run_path(target, run_name="__main__")

@@ -90,7 +90,7 @@ redirects those two prefixes, for reads and for writes, into the checkout:
 /u/scratch/a/amwang/                             ->  cluster_mirror/scratch_amwang/
 ```
 
-`cluster_mirror/` holds the 100 intermediate files the published figures read: per-fold score
+`cluster_mirror/` holds the 104 intermediate files the published figures read: per-fold score
 tables, the pooled cell sets, the transfer arrays and the two vector parts that no script
 draws. Everything a rerun writes is created under the same tree, so `figures/rendered/` is
 never touched. `OrganoDynaSim_v2` was this project's internal name before it was renamed
@@ -109,6 +109,10 @@ python run_figure.py v7_compose.py ../specs/v7_spec_fig1_ed7.json
 ```
 
 The `parts` column of the map gives the tags a spec needs, in the order the spec lists them.
+
+Two supplementary figure scripts change into the scripts directory of the machine the paper
+was produced on before they read anything. `run_figure.py` redirects that too, so they run
+from a clone like the rest; run them the same way.
 
 ## What a rerun reproduces, and what it does not
 
