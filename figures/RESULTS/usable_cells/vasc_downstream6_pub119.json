@@ -1,0 +1,1127 @@
+{
+ "rules": "# pub119_downstream_extract.py -- registry 119: fig4_downstream_extract.py with the self-designed populations (nearest day, flanking mixture) removed from the population set and PRESCIENT\n# (KEGG growth, primary, seed 42, 2,000 genes) added; ONE harmonized run for StackOT, Squidiff, OT-CFM, scNODE, PRESCIENT. The flanking-mixture draw is kept\n# (unused) so the random stream is unchanged. Output *_pub119.json; archived json untouched.\n# fig4_downstream_extract.py -- registry/codex 116 (11/29): downstream-analysis concordance for Fig. 4 D-F. Descriptive, no pass rule, all values reported.\n# Blood-vessel organoid, each of days 3, 4, 5, 6, 7, 14 withheld in turn; seed 42 archived cells; per withheld day, then averaged over days (equal weight).\n# Gene space: the fold's 500 Squidiff genes (fixed from training data; every method outputs all 500, asserted). Values in each method's scoring space\n#   (log1p CP10k for measured / StackOT; continuous outputs of OT-CFM, scNODE, Squidiff used as produced, no rounding, negatives kept).\n# Populations: measured half B (truth), measured half A (split-half reference), StackOT, Squidiff (official, no noise term), OT-CFM, scNODE,\n#   nearest-day cells (measured cells of the nearer flanking sequenced day), flanking mixture (measured cells of both flanking days, mixed by time fraction),\n#   shuffled half A (each gene permuted across cells within cell type: keeps marginals, destroys gene-gene structure; control for F only).\n#   Baseline cells come from perm[d][1000:] of the flanking days (the first 1000 per day train the classifier).\n# Cell type: 15-NN on 50 PCs of the 500 genes, trained on <= 1000 measured cells per training day + 1000 of half A (as Fig. 4). Types evaluated per day (fixed 11/29 before any value was read,\n#   after day 3 had no endothelial cells): the two most frequent types among measured half-A labels (the reference half, not the truth half); 'type1 - type2' in that order.\n# Cell numbers matched per day and type: n = min over populations (cap 1000), random subsample (RandomState(116)); a population with < 30 cells of a type -> NaN, counted.\n# D  DE concordance. Cell-type DE within the withheld day: mean log-expression difference (MLD) Endo - Mesoderm per gene; Pearson with truth;\n#    Jaccard of top-50 up and of top-50 down genes (ranked by MLD; separately; fewer if < 50 positive/negative); Wilcoxon rank-sum statistic ranking (scipy, default ties) Jaccard as secondary.\n#    Temporal DE per type: withheld-day cells minus the measured cells of the preceding sequenced day of the same type (same reference for truth and every population); Pearson with truth.\n# E  Restricted-gene pathway scores: MSigDB Hallmark v7.5.1 (omicverse bundled gmt); sets with >= 5 genes among the 500; per gene z with mean/SD of measured training-day cells\n#    (SD 0 -> gene dropped for every population); per-cell score = mean z over the set; per type mean; read-outs: Pearson over pathways x {Endo, Mesoderm} with truth, MAE,\n#    sign agreement of the Endo - Mesoderm pathway difference over pathways with |truth difference| >= 0.05.\n# F  Gene-gene correlation: 100 genes of highest variance among the 500 in measured TRAINING-day cells; within Endo and within Mesoderm, Pearson correlation matrix over matched cells;\n#    pairs undefined in any population excluded for all; read-outs: Pearson of upper triangles with truth, Frobenius distance / sqrt(number of pairs).\n",
+ "days": {
+  "3": {
+   "lo": 0,
+   "hi": 4,
+   "w": 0.75,
+   "nearest": 4,
+   "n_matched": {
+    "Mesoderm": 530,
+    "NC": 50
+   },
+   "counts": {
+    "Measured_B": {
+     "Mesoderm": 2168,
+     "NC": 288
+    },
+    "Measured_A": {
+     "Mesoderm": 2212,
+     "NC": 254
+    },
+    "StackOT": {
+     "Mesoderm": 4991,
+     "NC": 1
+    },
+    "Squidiff": {
+     "Mesoderm": 1861,
+     "NC": 3
+    },
+    "OT-CFM": {
+     "Mesoderm": 5331,
+     "NC": 64
+    },
+    "scNODE": {
+     "Mesoderm": 530,
+     "NC": 0
+    },
+    "PRESCIENT": {
+     "Mesoderm": 4146,
+     "NC": 50
+    },
+    "Shuffled_A": {
+     "Mesoderm": 2212,
+     "NC": 254
+    }
+   },
+   "n_pathways": 29,
+   "n_genes_z": 500,
+   "types": [
+    "Mesoderm",
+    "NC"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.9744515065851599,
+    "D_top50_up_jaccard": 0.8181818181818182,
+    "D_top50_down_jaccard": 0.6666666666666666,
+    "D_wilcoxon_top50_up_jaccard": 0.7543859649122807,
+    "D_wilcoxon_top50_down_jaccard": 0.6129032258064516,
+    "D_temporal_pearson": {
+     "Mesoderm": null,
+     "NC": null
+    },
+    "E_pathway_pearson": 0.9742784992407587,
+    "E_pathway_mae": 0.025300120934844017,
+    "E_sign_agreement": 0.9375,
+    "E_n_signed": 16,
+    "F_corr_pearson_0": 0.8570293282032099,
+    "F_frob_0": 0.06327536825756758,
+    "F_npairs_0": 4371,
+    "F_corr_pearson_1": 0.18769498054311573,
+    "F_frob_1": 0.20854490160029962,
+    "F_npairs_1": 2850
+   },
+   "StackOT": {
+    "missing_type": {
+     "Mesoderm": 4991,
+     "NC": 1
+    }
+   },
+   "Squidiff": {
+    "missing_type": {
+     "Mesoderm": 1861,
+     "NC": 3
+    }
+   },
+   "OT-CFM": {
+    "D_mld_pearson": 0.7396727520242532,
+    "D_top50_up_jaccard": 0.4925373134328358,
+    "D_top50_down_jaccard": 0.3888888888888889,
+    "D_wilcoxon_top50_up_jaccard": 0.3888888888888889,
+    "D_wilcoxon_top50_down_jaccard": 0.2987012987012987,
+    "D_temporal_pearson": {
+     "Mesoderm": null,
+     "NC": null
+    },
+    "E_pathway_pearson": 0.829947392637326,
+    "E_pathway_mae": 0.0794571116566658,
+    "E_sign_agreement": 0.9375,
+    "E_n_signed": 16,
+    "F_corr_pearson_0": 0.3970572678824676,
+    "F_frob_0": 0.2405841013493729,
+    "F_npairs_0": 4371,
+    "F_corr_pearson_1": 0.0902774585427744,
+    "F_frob_1": 0.3127214576250345,
+    "F_npairs_1": 2850
+   },
+   "scNODE": {
+    "missing_type": {
+     "Mesoderm": 530,
+     "NC": 0
+    }
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.6331326573723844,
+    "D_top50_up_jaccard": 0.2987012987012987,
+    "D_top50_down_jaccard": 0.47058823529411764,
+    "D_wilcoxon_top50_up_jaccard": 0.26582278481012656,
+    "D_wilcoxon_top50_down_jaccard": 0.3157894736842105,
+    "D_temporal_pearson": {
+     "Mesoderm": null,
+     "NC": null
+    },
+    "E_pathway_pearson": 0.8239975399678885,
+    "E_pathway_mae": 0.10445588827133179,
+    "E_sign_agreement": 0.8125,
+    "E_n_signed": 16,
+    "F_corr_pearson_0": 0.3397345691328588,
+    "F_frob_0": 0.3591054834985963,
+    "F_npairs_0": 4371,
+    "F_corr_pearson_1": 0.17597080460011774,
+    "F_frob_1": 0.34998064683371205,
+    "F_npairs_1": 2850
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.9822178893581082,
+    "D_top50_up_jaccard": 0.7241379310344828,
+    "D_top50_down_jaccard": 0.6949152542372882,
+    "D_wilcoxon_top50_up_jaccard": 0.7857142857142857,
+    "D_wilcoxon_top50_down_jaccard": 0.6666666666666666,
+    "D_temporal_pearson": {
+     "Mesoderm": null,
+     "NC": null
+    },
+    "E_pathway_pearson": 0.981806274245649,
+    "E_pathway_mae": 0.025056330487132072,
+    "E_sign_agreement": 0.9375,
+    "E_n_signed": 16,
+    "F_corr_pearson_0": 0.012281680679175046,
+    "F_frob_0": 0.1237133211127484,
+    "F_npairs_0": 4371,
+    "F_corr_pearson_1": 0.0232790790365961,
+    "F_frob_1": 0.21652800765906366,
+    "F_npairs_1": 2850
+   }
+  },
+  "4": {
+   "lo": 3,
+   "hi": 5,
+   "w": 0.5,
+   "nearest": 3,
+   "n_matched": {
+    "Mesoderm": 1000,
+    "Endo": 110
+   },
+   "counts": {
+    "Measured_B": {
+     "Mesoderm": 2560,
+     "Endo": 284
+    },
+    "Measured_A": {
+     "Mesoderm": 2491,
+     "Endo": 286
+    },
+    "StackOT": {
+     "Mesoderm": 3909,
+     "Endo": 479
+    },
+    "Squidiff": {
+     "Mesoderm": 1868,
+     "Endo": 110
+    },
+    "OT-CFM": {
+     "Mesoderm": 4360,
+     "Endo": 9
+    },
+    "scNODE": {
+     "Mesoderm": 1354,
+     "Endo": 572
+    },
+    "PRESCIENT": {
+     "Mesoderm": 3811,
+     "Endo": 1906
+    },
+    "Shuffled_A": {
+     "Mesoderm": 2491,
+     "Endo": 286
+    }
+   },
+   "n_pathways": 29,
+   "n_genes_z": 500,
+   "types": [
+    "Mesoderm",
+    "Endo"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.9807221233815985,
+    "D_top50_up_jaccard": 0.8867924528301887,
+    "D_top50_down_jaccard": 0.8518518518518519,
+    "D_wilcoxon_top50_up_jaccard": 0.7241379310344828,
+    "D_wilcoxon_top50_down_jaccard": 0.8518518518518519,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.9970746836296773,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.9837480994514333,
+    "E_pathway_mae": 0.01751873828470707,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.9463998567749259,
+    "F_frob_0": 0.04435179876203586,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.30268016690792043,
+    "F_frob_1": 0.1380800600495934,
+    "F_npairs_1": 4656
+   },
+   "StackOT": {
+    "D_mld_pearson": 0.7260047715934779,
+    "D_top50_up_jaccard": 0.3888888888888889,
+    "D_top50_down_jaccard": 0.42857142857142855,
+    "D_wilcoxon_top50_up_jaccard": 0.3333333333333333,
+    "D_wilcoxon_top50_down_jaccard": 0.4492753623188406,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7588154802688499,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.7338773208411713,
+    "E_pathway_mae": 0.08306649327278137,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.6675386428511495,
+    "F_frob_0": 0.10097255199683283,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.06806609634370112,
+    "F_frob_1": 0.1525499517485422,
+    "F_npairs_1": 4656
+   },
+   "Squidiff": {
+    "D_mld_pearson": 0.4561967376384594,
+    "D_top50_up_jaccard": 0.3157894736842105,
+    "D_top50_down_jaccard": 0.21951219512195122,
+    "D_wilcoxon_top50_up_jaccard": 0.2987012987012987,
+    "D_wilcoxon_top50_down_jaccard": 0.19047619047619047,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.6840736866688186,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.15096198576479242,
+    "E_pathway_mae": 0.3792997896671295,
+    "E_sign_agreement": 0.47368421052631576,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.12677336885720702,
+    "F_frob_0": 0.14434606922789928,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.04684171443697432,
+    "F_frob_1": 0.21774802478222274,
+    "F_npairs_1": 4656
+   },
+   "OT-CFM": {
+    "missing_type": {
+     "Mesoderm": 4360,
+     "Endo": 9
+    }
+   },
+   "scNODE": {
+    "D_mld_pearson": 0.6790124650325968,
+    "D_top50_up_jaccard": 0.35135135135135137,
+    "D_top50_down_jaccard": 0.35135135135135137,
+    "D_wilcoxon_top50_up_jaccard": 0.17647058823529413,
+    "D_wilcoxon_top50_down_jaccard": 0.3157894736842105,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7485745827766948,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.4636056001924513,
+    "E_pathway_mae": 0.10012935101985931,
+    "E_sign_agreement": 0.7894736842105263,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.49923471886901405,
+    "F_frob_0": 0.4453363162960291,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.10646083848537426,
+    "F_frob_1": 0.4758489607275172,
+    "F_npairs_1": 4656
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.6530067783913313,
+    "D_top50_up_jaccard": 0.3888888888888889,
+    "D_top50_down_jaccard": 0.3157894736842105,
+    "D_wilcoxon_top50_up_jaccard": 0.2987012987012987,
+    "D_wilcoxon_top50_down_jaccard": 0.26582278481012656,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7672270254646977,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.48467551380788615,
+    "E_pathway_mae": 0.09246259927749634,
+    "E_sign_agreement": 0.7894736842105263,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.6186580351649218,
+    "F_frob_0": 0.3289301168181695,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.15017911148049523,
+    "F_frob_1": 0.3806320486636474,
+    "F_npairs_1": 4656
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.97768395931843,
+    "D_top50_up_jaccard": 0.8518518518518519,
+    "D_top50_down_jaccard": 0.8518518518518519,
+    "D_wilcoxon_top50_up_jaccard": 0.7543859649122807,
+    "D_wilcoxon_top50_down_jaccard": 0.8518518518518519,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.9959612103015916,
+     "Endo": null
+    },
+    "E_pathway_pearson": 0.9675842415384105,
+    "E_pathway_mae": 0.02168566733598709,
+    "E_sign_agreement": 0.9473684210526315,
+    "E_n_signed": 19,
+    "F_corr_pearson_0": 0.0301826126930605,
+    "F_frob_0": 0.13844621759154319,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.0057094048916949474,
+    "F_frob_1": 0.1529223301717381,
+    "F_npairs_1": 4656
+   }
+  },
+  "5": {
+   "lo": 4,
+   "hi": 6,
+   "w": 0.5,
+   "nearest": 4,
+   "n_matched": {
+    "Mesoderm": 914,
+    "Endo": 626
+   },
+   "counts": {
+    "Measured_B": {
+     "Mesoderm": 929,
+     "Endo": 654
+    },
+    "Measured_A": {
+     "Mesoderm": 916,
+     "Endo": 696
+    },
+    "StackOT": {
+     "Mesoderm": 2603,
+     "Endo": 2009
+    },
+    "Squidiff": {
+     "Mesoderm": 914,
+     "Endo": 1058
+    },
+    "OT-CFM": {
+     "Mesoderm": 4014,
+     "Endo": 805
+    },
+    "scNODE": {
+     "Mesoderm": 1147,
+     "Endo": 626
+    },
+    "PRESCIENT": {
+     "Mesoderm": 2384,
+     "Endo": 1166
+    },
+    "Shuffled_A": {
+     "Mesoderm": 916,
+     "Endo": 696
+    }
+   },
+   "n_pathways": 28,
+   "n_genes_z": 500,
+   "types": [
+    "Mesoderm",
+    "Endo"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.9979153590581699,
+    "D_top50_up_jaccard": 0.9230769230769231,
+    "D_top50_down_jaccard": 0.9230769230769231,
+    "D_wilcoxon_top50_up_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_down_jaccard": 0.9607843137254902,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.996320935122093,
+     "Endo": 0.9971533642596744
+    },
+    "E_pathway_pearson": 0.9971660609858043,
+    "E_pathway_mae": 0.010179370641708374,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.9170460218668944,
+    "F_frob_0": 0.05076982655916815,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.8708723385329262,
+    "F_frob_1": 0.06240761228791932,
+    "F_npairs_1": 4851
+   },
+   "StackOT": {
+    "D_mld_pearson": 0.9214282853729284,
+    "D_top50_up_jaccard": 0.6129032258064516,
+    "D_top50_down_jaccard": 0.7241379310344828,
+    "D_wilcoxon_top50_up_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_down_jaccard": 0.7857142857142857,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7837962753159519,
+     "Endo": 0.7960147405421126
+    },
+    "E_pathway_pearson": 0.6158811415515479,
+    "E_pathway_mae": 0.10073559731245041,
+    "E_sign_agreement": 0.75,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.7277538358599488,
+    "F_frob_0": 0.09169159161536697,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.4798729828818885,
+    "F_frob_1": 0.12135503730796417,
+    "F_npairs_1": 4851
+   },
+   "Squidiff": {
+    "D_mld_pearson": 0.7039392096448087,
+    "D_top50_up_jaccard": 0.2987012987012987,
+    "D_top50_down_jaccard": 0.47058823529411764,
+    "D_wilcoxon_top50_up_jaccard": 0.28205128205128205,
+    "D_wilcoxon_top50_down_jaccard": 0.6129032258064516,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.5279581901259647,
+     "Endo": 0.5284888401987229
+    },
+    "E_pathway_pearson": 0.36529017331051955,
+    "E_pathway_mae": 0.26378509402275085,
+    "E_sign_agreement": 0.6666666666666666,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.17646920835646673,
+    "F_frob_0": 0.12967051194811782,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.2755867776409952,
+    "F_frob_1": 0.2354427882931558,
+    "F_npairs_1": 4851
+   },
+   "OT-CFM": {
+    "D_mld_pearson": 0.9093409751202809,
+    "D_top50_up_jaccard": 0.5625,
+    "D_top50_down_jaccard": 0.6129032258064516,
+    "D_wilcoxon_top50_up_jaccard": 0.3698630136986301,
+    "D_wilcoxon_top50_down_jaccard": 0.5151515151515151,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.71225953174555,
+     "Endo": 0.7806436267484066
+    },
+    "E_pathway_pearson": 0.729813499600352,
+    "E_pathway_mae": 0.08975505083799362,
+    "E_sign_agreement": 0.875,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.5815906930304476,
+    "F_frob_0": 0.2611304397699789,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.504634013353476,
+    "F_frob_1": 0.27031808481857017,
+    "F_npairs_1": 4851
+   },
+   "scNODE": {
+    "D_mld_pearson": 0.8837475723548325,
+    "D_top50_up_jaccard": 0.4925373134328358,
+    "D_top50_down_jaccard": 0.6666666666666666,
+    "D_wilcoxon_top50_up_jaccard": 0.42857142857142855,
+    "D_wilcoxon_top50_down_jaccard": 0.6666666666666666,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7368489338720882,
+     "Endo": 0.7455208575197019
+    },
+    "E_pathway_pearson": 0.7325860639337789,
+    "E_pathway_mae": 0.0877799242734909,
+    "E_sign_agreement": 0.75,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.45365098341477583,
+    "F_frob_0": 0.4289674096716155,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.4437012594714183,
+    "F_frob_1": 0.446465095842102,
+    "F_npairs_1": 4851
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.9006733725916879,
+    "D_top50_up_jaccard": 0.5625,
+    "D_top50_down_jaccard": 0.7241379310344828,
+    "D_wilcoxon_top50_up_jaccard": 0.42857142857142855,
+    "D_wilcoxon_top50_down_jaccard": 0.5625,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.7826756374737106,
+     "Endo": 0.7555425604933657
+    },
+    "E_pathway_pearson": 0.7906182593051053,
+    "E_pathway_mae": 0.08181866258382797,
+    "E_sign_agreement": 0.8333333333333334,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.6641359633763271,
+    "F_frob_0": 0.3317830233773845,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.4406936673157203,
+    "F_frob_1": 0.35694028315594967,
+    "F_npairs_1": 4851
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.9978843834676497,
+    "D_top50_up_jaccard": 0.9607843137254902,
+    "D_top50_down_jaccard": 0.9230769230769231,
+    "D_wilcoxon_top50_up_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_down_jaccard": 0.9607843137254902,
+    "D_temporal_pearson": {
+     "Mesoderm": 0.996285618158309,
+     "Endo": 0.9971082134800726
+    },
+    "E_pathway_pearson": 0.9971990839328327,
+    "E_pathway_mae": 0.009805090725421906,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": -0.025505601908052938,
+    "F_frob_0": 0.12917250053609883,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": -0.014533889221711862,
+    "F_frob_1": 0.1313858461312368,
+    "F_npairs_1": 4851
+   }
+  },
+  "6": {
+   "lo": 5,
+   "hi": 7,
+   "w": 0.5,
+   "nearest": 5,
+   "n_matched": {
+    "Endo": 593,
+    "Mesoderm": 270
+   },
+   "counts": {
+    "Measured_B": {
+     "Endo": 1238,
+     "Mesoderm": 964
+    },
+    "Measured_A": {
+     "Endo": 1231,
+     "Mesoderm": 982
+    },
+    "StackOT": {
+     "Endo": 1407,
+     "Mesoderm": 1825
+    },
+    "Squidiff": {
+     "Endo": 1706,
+     "Mesoderm": 270
+    },
+    "OT-CFM": {
+     "Endo": 1406,
+     "Mesoderm": 1774
+    },
+    "scNODE": {
+     "Endo": 593,
+     "Mesoderm": 1070
+    },
+    "PRESCIENT": {
+     "Endo": 1371,
+     "Mesoderm": 2586
+    },
+    "Shuffled_A": {
+     "Endo": 1231,
+     "Mesoderm": 982
+    }
+   },
+   "n_pathways": 28,
+   "n_genes_z": 500,
+   "types": [
+    "Endo",
+    "Mesoderm"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.9968828605118999,
+    "D_top50_up_jaccard": 0.9607843137254902,
+    "D_top50_down_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_up_jaccard": 0.9607843137254902,
+    "D_wilcoxon_top50_down_jaccard": 0.8518518518518519,
+    "D_temporal_pearson": {
+     "Endo": 0.9925237706115475,
+     "Mesoderm": 0.9869382003774043
+    },
+    "E_pathway_pearson": 0.9932679441851046,
+    "E_pathway_mae": 0.016354043036699295,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.8574189586908479,
+    "F_frob_0": 0.06362321103788836,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.796485377134244,
+    "F_frob_1": 0.08831130728788696,
+    "F_npairs_1": 4851
+   },
+   "StackOT": {
+    "D_mld_pearson": 0.9494687606404756,
+    "D_top50_up_jaccard": 0.8518518518518519,
+    "D_top50_down_jaccard": 0.6666666666666666,
+    "D_wilcoxon_top50_up_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_down_jaccard": 0.5873015873015873,
+    "D_temporal_pearson": {
+     "Endo": 0.8726116080045498,
+     "Mesoderm": 0.5743599700235049
+    },
+    "E_pathway_pearson": 0.8072734837721435,
+    "E_pathway_mae": 0.07896692305803299,
+    "E_sign_agreement": 0.76,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.7036791090464595,
+    "F_frob_0": 0.09117455576413763,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.6296925216549274,
+    "F_frob_1": 0.11978089669071984,
+    "F_npairs_1": 4851
+   },
+   "Squidiff": {
+    "D_mld_pearson": 0.7365897448402663,
+    "D_top50_up_jaccard": 0.5151515151515151,
+    "D_top50_down_jaccard": 0.2987012987012987,
+    "D_wilcoxon_top50_up_jaccard": 0.5625,
+    "D_wilcoxon_top50_down_jaccard": 0.20481927710843373,
+    "D_temporal_pearson": {
+     "Endo": 0.04229079333340327,
+     "Mesoderm": 0.04545906136898171
+    },
+    "E_pathway_pearson": 0.07520369733864306,
+    "E_pathway_mae": 0.2533535063266754,
+    "E_sign_agreement": 0.48,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.2952274471445008,
+    "F_frob_0": 0.23631762035619736,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.17167152167898048,
+    "F_frob_1": 0.15221661863266545,
+    "F_npairs_1": 4851
+   },
+   "OT-CFM": {
+    "D_mld_pearson": 0.9463319953954289,
+    "D_top50_up_jaccard": 0.8181818181818182,
+    "D_top50_down_jaccard": 0.6129032258064516,
+    "D_wilcoxon_top50_up_jaccard": 0.6666666666666666,
+    "D_wilcoxon_top50_down_jaccard": 0.4084507042253521,
+    "D_temporal_pearson": {
+     "Endo": 0.827474305334203,
+     "Mesoderm": 0.6974152586867088
+    },
+    "E_pathway_pearson": 0.820506136110972,
+    "E_pathway_mae": 0.07059536129236221,
+    "E_sign_agreement": 0.8,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.6816156745713831,
+    "F_frob_0": 0.2421455284457641,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.6103390654368315,
+    "F_frob_1": 0.21618903797386596,
+    "F_npairs_1": 4851
+   },
+   "scNODE": {
+    "D_mld_pearson": 0.9317436134499459,
+    "D_top50_up_jaccard": 0.639344262295082,
+    "D_top50_down_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_up_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_down_jaccard": 0.3333333333333333,
+    "D_temporal_pearson": {
+     "Endo": 0.5639703518603226,
+     "Mesoderm": 0.49697921208061874
+    },
+    "E_pathway_pearson": 0.8223264323699774,
+    "E_pathway_mae": 0.07592573016881943,
+    "E_sign_agreement": 0.84,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.4573385455360821,
+    "F_frob_0": 0.528095691208024,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.37883940505669167,
+    "F_frob_1": 0.4632172573299247,
+    "F_npairs_1": 4851
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.9567950259657739,
+    "D_top50_up_jaccard": 0.7543859649122807,
+    "D_top50_down_jaccard": 0.6129032258064516,
+    "D_wilcoxon_top50_up_jaccard": 0.6949152542372882,
+    "D_wilcoxon_top50_down_jaccard": 0.42857142857142855,
+    "D_temporal_pearson": {
+     "Endo": 0.7560365109056283,
+     "Mesoderm": 0.6522694495623567
+    },
+    "E_pathway_pearson": 0.8578237424208377,
+    "E_pathway_mae": 0.06564148515462875,
+    "E_sign_agreement": 0.88,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.5661985619789268,
+    "F_frob_0": 0.3722318143154081,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": 0.5831189614097673,
+    "F_frob_1": 0.3406159444625637,
+    "F_npairs_1": 4851
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.9967567590004112,
+    "D_top50_up_jaccard": 0.9607843137254902,
+    "D_top50_down_jaccard": 0.8518518518518519,
+    "D_wilcoxon_top50_up_jaccard": 0.9607843137254902,
+    "D_wilcoxon_top50_down_jaccard": 0.8518518518518519,
+    "D_temporal_pearson": {
+     "Endo": 0.9926192140986477,
+     "Mesoderm": 0.9848776442129871
+    },
+    "E_pathway_pearson": 0.9935661568812268,
+    "E_pathway_mae": 0.016075624153017998,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 25,
+    "F_corr_pearson_0": 0.0027268030165492865,
+    "F_frob_0": 0.1293614412824766,
+    "F_npairs_0": 4851,
+    "F_corr_pearson_1": -0.014415299239290306,
+    "F_frob_1": 0.15412057619671762,
+    "F_npairs_1": 4851
+   }
+  },
+  "7": {
+   "lo": 6,
+   "hi": 14,
+   "w": 0.125,
+   "nearest": 6,
+   "n_matched": {
+    "Endo": 848,
+    "Mesoderm": 59
+   },
+   "counts": {
+    "Measured_B": {
+     "Endo": 1170,
+     "Mesoderm": 1182
+    },
+    "Measured_A": {
+     "Endo": 1164,
+     "Mesoderm": 1137
+    },
+    "StackOT": {
+     "Endo": 2692,
+     "Mesoderm": 1680
+    },
+    "Squidiff": {
+     "Endo": 1763,
+     "Mesoderm": 59
+    },
+    "OT-CFM": {
+     "Endo": 2470,
+     "Mesoderm": 1903
+    },
+    "scNODE": {
+     "Endo": 848,
+     "Mesoderm": 456
+    },
+    "PRESCIENT": {
+     "Endo": 2085,
+     "Mesoderm": 2789
+    },
+    "Shuffled_A": {
+     "Endo": 1164,
+     "Mesoderm": 1137
+    }
+   },
+   "n_pathways": 28,
+   "n_genes_z": 500,
+   "types": [
+    "Endo",
+    "Mesoderm"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.985655254150701,
+    "D_top50_up_jaccard": 0.9230769230769231,
+    "D_top50_down_jaccard": 0.7543859649122807,
+    "D_wilcoxon_top50_up_jaccard": 0.9230769230769231,
+    "D_wilcoxon_top50_down_jaccard": 0.639344262295082,
+    "D_temporal_pearson": {
+     "Endo": 0.9844223511771816,
+     "Mesoderm": 0.9416887569359766
+    },
+    "E_pathway_pearson": 0.9898896709602888,
+    "E_pathway_mae": 0.018736978992819786,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.9104324404613573,
+    "F_frob_0": 0.05251794431815619,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.5541433841919141,
+    "F_frob_1": 0.19221612887724876,
+    "F_npairs_1": 4656
+   },
+   "StackOT": {
+    "D_mld_pearson": 0.8623486894116521,
+    "D_top50_up_jaccard": 0.7857142857142857,
+    "D_top50_down_jaccard": 0.4925373134328358,
+    "D_wilcoxon_top50_up_jaccard": 0.8181818181818182,
+    "D_wilcoxon_top50_down_jaccard": 0.42857142857142855,
+    "D_temporal_pearson": {
+     "Endo": 0.4663292163313645,
+     "Mesoderm": -0.5109086933260335
+    },
+    "E_pathway_pearson": 0.749956228293749,
+    "E_pathway_mae": 0.10804346948862076,
+    "E_sign_agreement": 0.8695652173913043,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.7637858115137316,
+    "F_frob_0": 0.0812764928383005,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.37770371136810366,
+    "F_frob_1": 0.213414096726061,
+    "F_npairs_1": 4656
+   },
+   "Squidiff": {
+    "D_mld_pearson": 0.20358349250685537,
+    "D_top50_up_jaccard": 0.5384615384615384,
+    "D_top50_down_jaccard": 0.2987012987012987,
+    "D_wilcoxon_top50_up_jaccard": 0.3888888888888889,
+    "D_wilcoxon_top50_down_jaccard": 0.21951219512195122,
+    "D_temporal_pearson": {
+     "Endo": 0.02368942269722934,
+     "Mesoderm": -0.04791705739639358
+    },
+    "E_pathway_pearson": 0.29323105100208346,
+    "E_pathway_mae": 0.38538625836372375,
+    "E_sign_agreement": 0.5652173913043478,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.39221190539288625,
+    "F_frob_0": 0.1762739975808001,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.11047878180729077,
+    "F_frob_1": 0.29084462724239685,
+    "F_npairs_1": 4656
+   },
+   "OT-CFM": {
+    "D_mld_pearson": 0.8954855512714733,
+    "D_top50_up_jaccard": 0.7543859649122807,
+    "D_top50_down_jaccard": 0.5625,
+    "D_wilcoxon_top50_up_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_down_jaccard": 0.3698630136986301,
+    "D_temporal_pearson": {
+     "Endo": 0.20749987087268887,
+     "Mesoderm": -0.1251363202982496
+    },
+    "E_pathway_pearson": 0.7321033768327307,
+    "E_pathway_mae": 0.09498131275177002,
+    "E_sign_agreement": 0.6956521739130435,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.7441321964147591,
+    "F_frob_0": 0.21069206512676864,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.4952809288692644,
+    "F_frob_1": 0.28423253050454855,
+    "F_npairs_1": 4656
+   },
+   "scNODE": {
+    "D_mld_pearson": 0.8697578707315577,
+    "D_top50_up_jaccard": 0.6949152542372882,
+    "D_top50_down_jaccard": 0.42857142857142855,
+    "D_wilcoxon_top50_up_jaccard": 0.639344262295082,
+    "D_wilcoxon_top50_down_jaccard": 0.2987012987012987,
+    "D_temporal_pearson": {
+     "Endo": 0.5558597388937606,
+     "Mesoderm": 0.20861368379509646
+    },
+    "E_pathway_pearson": 0.835943554296849,
+    "E_pathway_mae": 0.09135192632675171,
+    "E_sign_agreement": 0.9130434782608695,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.5191868634787173,
+    "F_frob_0": 0.48739042140517486,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.39001748296619476,
+    "F_frob_1": 0.46795657300675375,
+    "F_npairs_1": 4656
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.7962158571708445,
+    "D_top50_up_jaccard": 0.5151515151515151,
+    "D_top50_down_jaccard": 0.3333333333333333,
+    "D_wilcoxon_top50_up_jaccard": 0.5384615384615384,
+    "D_wilcoxon_top50_down_jaccard": 0.25,
+    "D_temporal_pearson": {
+     "Endo": 0.10899814019268872,
+     "Mesoderm": 0.7489896296858107
+    },
+    "E_pathway_pearson": 0.6687381266220901,
+    "E_pathway_mae": 0.11021284013986588,
+    "E_sign_agreement": 0.9565217391304348,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": 0.3807028037037201,
+    "F_frob_0": 0.2799466077871043,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": 0.2584829287696458,
+    "F_frob_1": 0.27904405535912413,
+    "F_npairs_1": 4656
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.9829049991832625,
+    "D_top50_up_jaccard": 0.8867924528301887,
+    "D_top50_down_jaccard": 0.7241379310344828,
+    "D_wilcoxon_top50_up_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_down_jaccard": 0.6666666666666666,
+    "D_temporal_pearson": {
+     "Endo": 0.9807693710536024,
+     "Mesoderm": 0.9115941533909733
+    },
+    "E_pathway_pearson": 0.9797854429687767,
+    "E_pathway_mae": 0.02396482788026333,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 23,
+    "F_corr_pearson_0": -0.03078578575935275,
+    "F_frob_0": 0.13191713523512727,
+    "F_npairs_0": 4950,
+    "F_corr_pearson_1": -0.010704121304567162,
+    "F_frob_1": 0.23174974096457582,
+    "F_npairs_1": 4656
+   }
+  },
+  "14": {
+   "lo": 7,
+   "hi": 21,
+   "w": 0.5,
+   "nearest": 7,
+   "n_matched": {
+    "Mural": 627,
+    "Endo": 879
+   },
+   "counts": {
+    "Measured_B": {
+     "Mural": 3046,
+     "Endo": 1676
+    },
+    "Measured_A": {
+     "Mural": 3075,
+     "Endo": 1641
+    },
+    "StackOT": {
+     "Mural": 3613,
+     "Endo": 2012
+    },
+    "Squidiff": {
+     "Mural": 1102,
+     "Endo": 879
+    },
+    "OT-CFM": {
+     "Mural": 1450,
+     "Endo": 2234
+    },
+    "scNODE": {
+     "Mural": 785,
+     "Endo": 987
+    },
+    "PRESCIENT": {
+     "Mural": 627,
+     "Endo": 3548
+    },
+    "Shuffled_A": {
+     "Mural": 3075,
+     "Endo": 1641
+    }
+   },
+   "n_pathways": 30,
+   "n_genes_z": 500,
+   "types": [
+    "Mural",
+    "Endo"
+   ],
+   "Measured_A": {
+    "D_mld_pearson": 0.99761500665218,
+    "D_top50_up_jaccard": 0.9230769230769231,
+    "D_top50_down_jaccard": 0.9607843137254902,
+    "D_wilcoxon_top50_up_jaccard": 0.9230769230769231,
+    "D_wilcoxon_top50_down_jaccard": 0.9230769230769231,
+    "D_temporal_pearson": {
+     "Mural": 0.9900367286489503,
+     "Endo": 0.9968975256679272
+    },
+    "E_pathway_pearson": 0.9935641376642657,
+    "E_pathway_mae": 0.02421608380973339,
+    "E_sign_agreement": 0.9583333333333334,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.8780209326926668,
+    "F_frob_0": 0.060213210488058555,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.956270977205025,
+    "F_frob_1": 0.04843220796878602,
+    "F_npairs_1": 4851
+   },
+   "StackOT": {
+    "D_mld_pearson": 0.8741218241963705,
+    "D_top50_up_jaccard": 0.5625,
+    "D_top50_down_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_up_jaccard": 0.5625,
+    "D_wilcoxon_top50_down_jaccard": 0.5384615384615384,
+    "D_temporal_pearson": {
+     "Mural": 0.7155129869017776,
+     "Endo": 0.6276532010441951
+    },
+    "E_pathway_pearson": 0.8565107919618289,
+    "E_pathway_mae": 0.2006424069404602,
+    "E_sign_agreement": 0.9583333333333334,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.47255401368091193,
+    "F_frob_0": 0.1314193252912053,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.6812605118955098,
+    "F_frob_1": 0.1507791735883811,
+    "F_npairs_1": 4851
+   },
+   "Squidiff": {
+    "D_mld_pearson": 0.8742234842892576,
+    "D_top50_up_jaccard": 0.5151515151515151,
+    "D_top50_down_jaccard": 0.639344262295082,
+    "D_wilcoxon_top50_up_jaccard": 0.5384615384615384,
+    "D_wilcoxon_top50_down_jaccard": 0.5873015873015873,
+    "D_temporal_pearson": {
+     "Mural": 0.5220230230654543,
+     "Endo": 0.14272201739344145
+    },
+    "E_pathway_pearson": 0.5676782219638087,
+    "E_pathway_mae": 0.18654987215995789,
+    "E_sign_agreement": 0.7083333333333334,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.014895642654527778,
+    "F_frob_0": 0.13809839152845493,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.4657971012299736,
+    "F_frob_1": 0.17616323848422802,
+    "F_npairs_1": 4851
+   },
+   "OT-CFM": {
+    "D_mld_pearson": 0.9418858647327532,
+    "D_top50_up_jaccard": 0.5873015873015873,
+    "D_top50_down_jaccard": 0.5873015873015873,
+    "D_wilcoxon_top50_up_jaccard": 0.47058823529411764,
+    "D_wilcoxon_top50_down_jaccard": 0.4925373134328358,
+    "D_temporal_pearson": {
+     "Mural": 0.8114559898382456,
+     "Endo": 0.5382326224036321
+    },
+    "E_pathway_pearson": 0.9051038253259022,
+    "E_pathway_mae": 0.14949260652065277,
+    "E_sign_agreement": 0.9166666666666666,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.5263016550706737,
+    "F_frob_0": 0.22653632511086336,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.7102373404937008,
+    "F_frob_1": 0.22437263752948558,
+    "F_npairs_1": 4851
+   },
+   "scNODE": {
+    "D_mld_pearson": 0.9560388360442497,
+    "D_top50_up_jaccard": 0.639344262295082,
+    "D_top50_down_jaccard": 0.6666666666666666,
+    "D_wilcoxon_top50_up_jaccard": 0.5384615384615384,
+    "D_wilcoxon_top50_down_jaccard": 0.4925373134328358,
+    "D_temporal_pearson": {
+     "Mural": 0.7189893628660124,
+     "Endo": 0.6986043025943416
+    },
+    "E_pathway_pearson": 0.940921456378371,
+    "E_pathway_mae": 0.15846271812915802,
+    "E_sign_agreement": 0.9166666666666666,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.2996371537850205,
+    "F_frob_0": 0.45315942857891145,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.5402238466891159,
+    "F_frob_1": 0.4934479443913579,
+    "F_npairs_1": 4851
+   },
+   "PRESCIENT": {
+    "D_mld_pearson": 0.8257330315334407,
+    "D_top50_up_jaccard": 0.4492753623188406,
+    "D_top50_down_jaccard": 0.47058823529411764,
+    "D_wilcoxon_top50_up_jaccard": 0.3888888888888889,
+    "D_wilcoxon_top50_down_jaccard": 0.3698630136986301,
+    "D_temporal_pearson": {
+     "Mural": 0.47168803271657656,
+     "Endo": 0.026265180755323792
+    },
+    "E_pathway_pearson": 0.735660160255119,
+    "E_pathway_mae": 0.22157719731330872,
+    "E_sign_agreement": 0.875,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": 0.2422106345068095,
+    "F_frob_0": 0.240604662719658,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.32674011317553014,
+    "F_frob_1": 0.30052802702542175,
+    "F_npairs_1": 4851
+   },
+   "Shuffled_A": {
+    "D_mld_pearson": 0.9976713699637167,
+    "D_top50_up_jaccard": 0.9230769230769231,
+    "D_top50_down_jaccard": 0.8867924528301887,
+    "D_wilcoxon_top50_up_jaccard": 0.9607843137254902,
+    "D_wilcoxon_top50_down_jaccard": 0.9607843137254902,
+    "D_temporal_pearson": {
+     "Mural": 0.990779818375246,
+     "Endo": 0.9958378886830727
+    },
+    "E_pathway_pearson": 0.9954301665750896,
+    "E_pathway_mae": 0.020721426233649254,
+    "E_sign_agreement": 1.0,
+    "E_n_signed": 24,
+    "F_corr_pearson_0": -0.005879725995245716,
+    "F_frob_0": 0.12754235782504622,
+    "F_npairs_0": 4753,
+    "F_corr_pearson_1": 0.003975721838501974,
+    "F_frob_1": 0.17026708802084675,
+    "F_npairs_1": 4851
+   }
+  }
+ }
+}

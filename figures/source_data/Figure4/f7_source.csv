@@ -1,0 +1,30 @@
+panel,case,method,pearson_delta,n_genes,gene,before,measured,celllapse,squidiff,squidiff_above_12,per_seed,ci_lo,ci_hi,call
+C,Radiation Mural,Additive baseline,0.49367252396951333,536.0,,,,,,,,,,
+C,Radiation Mural,Squidiff,0.21959756971266614,536.0,,,,,,,,,,
+C,Radiation Mural,CellLapse,0.7562595078905701,536.0,,,,,,,,,,
+C,G-CSF Mural,Additive baseline,0.4274455697720844,543.0,,,,,,,,,,
+C,G-CSF Mural,Squidiff,0.4300053069719683,543.0,,,,,,,,,,
+C,G-CSF Mural,CellLapse,0.7775031501781262,543.0,,,,,,,,,,
+D,Radiation Mural,,,,MT2A,4.957215309143066,1.6718477010726929,4.010873794555664,5.545621395111084,0.12156231714452896,,,,
+D,Radiation Mural,,,,ACTA2,5.225837230682373,2.661616563796997,4.280378818511963,5.00948429107666,0.10283791691047396,,,,
+D,Radiation Mural,,,,IGFBP7,5.5732197761535645,3.2676260471343994,4.568979740142822,6.482889652252197,0.20845523698069046,,,,
+E,T1 Mural,CellLapse,0.5977851830248072,,,,,,,,0.606;0.603;0.584,,,
+E,T1 Mural,Additive baseline,0.4936725239695129,,,,,,,,0.494,,,
+E,T1 Mural,Squidiff,0.2152922718539965,,,,,,,,0.246;0.185,,,
+E,T1 Mural,CellLapse minus Additive baseline,0.1041126590552942,,,,,,,,,0.0764609694568532,0.1310546934937095,*
+E,T1 Mural,CellLapse minus Squidiff,0.3824929111708107,,,,,,,,,0.3546588034051551,0.3983680780108417,*
+E,T1 Fibroblast,CellLapse,0.45876723328235397,,,,,,,,0.728;0.111;0.537,,,
+E,T1 Fibroblast,Additive baseline,0.3379501340535882,,,,,,,,0.338,,,
+E,T1 Fibroblast,Squidiff,0.1941408076139663,,,,,,,,0.227;0.162,,,
+E,T1 Fibroblast,CellLapse minus Additive baseline,0.1208170992287657,,,,,,,,,0.094429231583462,0.1421111650487543,n.s.
+E,T1 Fibroblast,CellLapse minus Squidiff,0.2646264256683876,,,,,,,,,0.2252340216739257,0.2847243180460491,n.s.
+E,T2 Mural,CellLapse,0.702236089657153,,,,,,,,0.730;0.614;0.763,,,
+E,T2 Mural,Additive baseline,0.4274455697720843,,,,,,,,0.427,,,
+E,T2 Mural,Squidiff,0.41722187136566324,,,,,,,,0.377;0.458,,,
+E,T2 Mural,CellLapse minus Additive baseline,0.2747905198850686,,,,,,,,,0.2440591434368088,0.3044526510516161,*
+E,T2 Mural,CellLapse minus Squidiff,0.2850142182914897,,,,,,,,,0.2530428881915244,0.3110493146043013,*
+E,T2 Fibroblast,CellLapse,0.7242086657977073,,,,,,,,0.785;0.579;0.809,,,
+E,T2 Fibroblast,Additive baseline,0.3227040854530476,,,,,,,,0.323,,,
+E,T2 Fibroblast,Squidiff,0.3593720100947372,,,,,,,,0.390;0.328,,,
+E,T2 Fibroblast,CellLapse minus Additive baseline,0.4015045803446596,,,,,,,,,0.3712849201537418,0.4243900300599676,*
+E,T2 Fibroblast,CellLapse minus Squidiff,0.36483665570297,,,,,,,,,0.3389677792893688,0.3792686388158323,*

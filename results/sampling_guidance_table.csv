@@ -1,0 +1,39 @@
+read_out,comparison,design,sampled_days,withheld_days,n_withheld_days,directional_agreement
+latent space,each design on its own withheld days,Endpoints only,"0, 21","3, 4, 5, 6, 7, 14",6,0.055
+latent space,each design on its own withheld days,+ day 3,"0, 3, 21","4, 5, 6, 7, 14",5,0.618
+latent space,each design on its own withheld days,+ day 4,"0, 4, 21","3, 5, 6, 7, 14",5,0.746
+latent space,each design on its own withheld days,+ day 5,"0, 5, 21","3, 4, 6, 7, 14",5,0.808
+latent space,each design on its own withheld days,+ day 6,"0, 6, 21","3, 4, 5, 7, 14",5,0.798
+latent space,each design on its own withheld days,+ day 7,"0, 7, 21","3, 4, 5, 6, 14",5,0.779
+latent space,each design on its own withheld days,+ day 14,"0, 14, 21","3, 4, 5, 6, 7",5,0.692
+latent space,each design on its own withheld days,+ days 6 and 14,"0, 6, 14, 21","3, 4, 5, 7",4,0.881
+latent space,each design on its own withheld days,+ days 3 and 14,"0, 3, 14, 21","4, 5, 6, 7",4,0.574
+latent space,each design on its own withheld days,+ days 4 and 7,"0, 4, 7, 21","3, 5, 6, 14",4,0.811
+latent space,each design on its own withheld days,"+ days 3, 7 and 14","0, 3, 7, 14, 21","4, 5, 6",3,0.847
+latent space,"ladder, matched withheld days",Endpoints only,"0, 21","3, 4, 5, 7",4,0.103
+latent space,"ladder, matched withheld days",+ day 6,"0, 6, 21","3, 4, 5, 7",4,0.832
+latent space,"ladder, matched withheld days",+ days 6 and 14,"0, 6, 14, 21","3, 4, 5, 7",4,0.881
+latent space,added day 6 against day 3,+ day 6 minus day 3,"0, 6, 21 vs 0, 3, 21","4, 5, 7, 14",4,0.204
+latent space,added day 6 against day 4,+ day 6 minus day 4,"0, 6, 21 vs 0, 4, 21","3, 5, 7, 14",4,0.046
+latent space,added day 6 against day 5,+ day 6 minus day 5,"0, 6, 21 vs 0, 5, 21","3, 4, 7, 14",4,-0.012
+latent space,added day 6 against day 7,+ day 6 minus day 7,"0, 6, 21 vs 0, 7, 21","3, 4, 5, 14",4,0.005
+latent space,added day 6 against day 14,+ day 6 minus day 14,"0, 6, 21 vs 0, 14, 21","3, 4, 5, 7",4,0.172
+gene expression space,each design on its own withheld days,Endpoints only,"0, 21","3, 4, 5, 6, 7, 14",6,0.076
+gene expression space,each design on its own withheld days,+ day 3,"0, 3, 21","4, 5, 6, 7, 14",5,0.006
+gene expression space,each design on its own withheld days,+ day 4,"0, 4, 21","3, 5, 6, 7, 14",5,0.17
+gene expression space,each design on its own withheld days,+ day 5,"0, 5, 21","3, 4, 6, 7, 14",5,0.159
+gene expression space,each design on its own withheld days,+ day 6,"0, 6, 21","3, 4, 5, 7, 14",5,0.234
+gene expression space,each design on its own withheld days,+ day 7,"0, 7, 21","3, 4, 5, 6, 14",5,0.022
+gene expression space,each design on its own withheld days,+ day 14,"0, 14, 21","3, 4, 5, 6, 7",5,-0.006
+gene expression space,each design on its own withheld days,+ days 6 and 14,"0, 6, 14, 21","3, 4, 5, 7",4,0.256
+gene expression space,each design on its own withheld days,+ days 3 and 14,"0, 3, 14, 21","4, 5, 6, 7",4,0.001
+gene expression space,each design on its own withheld days,+ days 4 and 7,"0, 4, 7, 21","3, 5, 6, 14",4,-0.035
+gene expression space,each design on its own withheld days,"+ days 3, 7 and 14","0, 3, 7, 14, 21","4, 5, 6",3,-0.172
+gene expression space,"ladder, matched withheld days",Endpoints only,"0, 21","3, 4, 5, 7",4,0.111
+gene expression space,"ladder, matched withheld days",+ day 6,"0, 6, 21","3, 4, 5, 7",4,0.306
+gene expression space,"ladder, matched withheld days",+ days 6 and 14,"0, 6, 14, 21","3, 4, 5, 7",4,0.256
+gene expression space,added day 6 against day 3,+ day 6 minus day 3,"0, 6, 21 vs 0, 3, 21","4, 5, 7, 14",4,0.168
+gene expression space,added day 6 against day 4,+ day 6 minus day 4,"0, 6, 21 vs 0, 4, 21","3, 5, 7, 14",4,0.012
+gene expression space,added day 6 against day 5,+ day 6 minus day 5,"0, 6, 21 vs 0, 5, 21","3, 4, 7, 14",4,0.122
+gene expression space,added day 6 against day 7,+ day 6 minus day 7,"0, 6, 21 vs 0, 7, 21","3, 4, 5, 14",4,0.142
+gene expression space,added day 6 against day 14,+ day 6 minus day 14,"0, 6, 21 vs 0, 14, 21","3, 4, 5, 7",4,0.288

@@ -1,0 +1,13 @@
+course,comparator,gene_space,n_days,CellLapse,comparator_value,measured_other_part,days_CellLapse_closer
+vasc,OT-CFM,Full output gene set,6,0.052,0.1348,0.0222,6
+vasc,scNODE,"2,000 genes",6,0.0643,0.1484,0.0214,6
+vasc,PRESCIENT,"2,000 genes",6,0.0659,0.1435,,6
+vasc,Squidiff,500 genes,6,0.0751,0.1898,0.0221,6
+ie,OT-CFM,Full output gene set,8,0.0483,0.1577,0.0212,8
+ie,scNODE,"2,000 genes",8,0.0544,0.1482,0.0184,8
+ie,PRESCIENT,"2,000 genes",8,0.0547,0.1341,,8
+ie,Squidiff,500 genes,8,0.0655,0.2107,0.0189,8
+epi,OT-CFM,Full output gene set,6,0.0475,0.1528,0.0244,6
+epi,scNODE,"2,000 genes",6,0.0467,0.1306,0.0186,6
+epi,Squidiff,500 genes,6,0.0569,0.1659,0.0181,6
+epi,scGen,500 genes,6,0.0559,0.1046,0.0181,6

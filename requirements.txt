@@ -1,0 +1,24 @@
+# The environment the published figures were produced in (Python 3.10.13, Linux).
+# These are the versions that were installed when every figure in the paper was drawn.
+numpy==1.26.4
+pandas==2.3.3
+scipy==1.15.3
+matplotlib==3.10.9
+scikit-learn==1.7.2
+scanpy==1.11.3
+anndata==0.11.4
+umap-learn==0.5.12
+pillow==12.2.0
+pymupdf==1.28.2
+pyyaml==6.0.3
+
+# Training and generation only. The figure scripts do not need these.
+torch==2.6.0            # built against CUDA 12.4
+torchsde==0.2.6
+geomloss==0.3.1
+
+# Not on PyPI:
+#   stack_protocol_model  - the Stack release (Arc Institute). interp_score2.py imports
+#                           stack_protocol_model.scripts.induction_window.panels from the
+#                           directory given by CELLLAPSE_DATA. Weights: arcinstitute/Stack-Large
+#                           on Hugging Face.

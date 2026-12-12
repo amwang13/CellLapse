@@ -1,0 +1,25 @@
+course,vs,metric,full_model,reference,mean_diff,ci_lo,ci_hi,favours,excludes_zero,n_pairs,n_full_better
+blood vessel,A2 no-dynamics control,energy_pc50,3.8274,3.02,0.8074,0.171,1.761,reference,True,15,4
+blood vessel,A2 no-dynamics control,composition_tv,0.2517,0.318,-0.0663,-0.117,-0.019,full model,True,15,11
+blood vessel,A2 no-dynamics control,coverage_measured,0.6133,0.5364,0.0769,0.015,0.138,full model,True,15,12
+blood vessel,A2 no-dynamics control,skill_vs_linear_interp,-0.2189,0.0014,-0.2203,-0.402,-0.073,reference,True,15,1
+blood vessel,A2 no-dynamics control,zero_frac_mae_trainthr,0.0543,0.0483,0.0059,0.003,0.009,reference,True,15,0
+blood vessel,A2 no-dynamics control,gene_variance_pearson,0.8941,0.8944,-0.0003,-0.012,0.017,reference,False,15,4
+blood vessel,A3 start-day floor,energy_pc50,3.8274,9.9182,-6.0908,-11.865,-1.426,full model,True,15,13
+blood vessel,A3 start-day floor,composition_tv,0.2517,0.6414,-0.3897,-0.609,-0.171,full model,True,15,14
+blood vessel,A3 start-day floor,coverage_measured,0.6133,0.2628,0.3505,0.148,0.552,full model,True,15,14
+blood vessel,A3 start-day floor,skill_vs_linear_interp,-0.2189,-1.6592,1.4403,0.215,3.267,full model,True,15,12
+blood vessel,A3 start-day floor,zero_frac_mae_trainthr,0.0543,0.0626,-0.0084,-0.027,0.005,full model,False,15,8
+blood vessel,A3 start-day floor,gene_variance_pearson,0.8941,0.8197,0.0744,0.009,0.166,full model,True,15,12
+blood vessel,A4 measured endpoint mixture,energy_pc50,3.8274,3.0654,0.7619,0.137,1.676,reference,True,15,4
+blood vessel,A4 measured endpoint mixture,composition_tv,0.2517,0.3213,-0.0696,-0.119,-0.022,full model,True,15,13
+blood vessel,A4 measured endpoint mixture,coverage_measured,0.6133,0.4973,0.116,0.053,0.179,full model,True,15,15
+blood vessel,A4 measured endpoint mixture,skill_vs_linear_interp,-0.2189,0.0,-0.2189,-0.403,-0.06,reference,True,15,2
+blood vessel,A4 measured endpoint mixture,zero_frac_mae_trainthr,0.0543,0.048,0.0063,0.003,0.01,reference,True,15,0
+blood vessel,A4 measured endpoint mixture,gene_variance_pearson,0.8941,0.8971,-0.003,-0.014,0.014,reference,False,15,4
+blood vessel,nearest sequenced day,energy_pc50,3.8274,5.2476,-1.4202,-2.917,-0.241,full model,True,15,11
+blood vessel,nearest sequenced day,composition_tv,0.2517,0.3333,-0.0816,-0.191,-0.009,full model,True,15,11
+blood vessel,nearest sequenced day,coverage_measured,0.6133,0.499,0.1143,0.033,0.195,full model,True,15,13
+blood vessel,nearest sequenced day,skill_vs_linear_interp,-0.2189,-0.4292,0.2104,0.023,0.407,full model,True,15,10
+blood vessel,nearest sequenced day,zero_frac_mae_trainthr,0.0543,0.0554,-0.0012,-0.005,0.002,full model,False,15,7
+blood vessel,nearest sequenced day,gene_variance_pearson,0.8941,0.8892,0.0049,-0.008,0.022,full model,False,15,5

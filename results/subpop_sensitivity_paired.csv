@@ -1,0 +1,99 @@
+gene_panel,comparator,comparator_kind,criterion,criterion_status,celllapse_pooled,comparator_pooled,day_weighted_difference,ci_lo,ci_hi,excludes_zero,n_days
+Full output gene set,OT-CFM,published,estimated at least 25% of measured,already reported,102.0,91.0,7.192,-0.241,16.58,False,14
+Full output gene set,OT-CFM,published,estimated at least 50% of measured,revision sensitivity,87.0,72.0,11.136,5.403,17.636,True,14
+Full output gene set,OT-CFM,published,estimated at least 75% of measured,revision sensitivity,64.0,57.0,5.162,-2.598,12.872,False,14
+Full output gene set,OT-CFM,published,estimated at least as high as measured,revision sensitivity,43.0,40.0,2.137,-5.686,9.581,False,14
+Full output gene set,OT-CFM,published,agreement within 0.5 to 2 fold,already reported,74.0,66.0,6.225,-2.653,15.335,False,14
+Full output gene set,OT-CFM,published,agreement within 0.67 to 1.5 fold,revision sensitivity,48.0,44.0,5.986,-2.372,14.076,False,14
+Full output gene set,OT-CFM,published,absolute abundance error (percentage points),revision sensitivity,2.588,2.855,-0.393,-1.156,0.267,False,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,estimated at least 25% of measured,already reported,102.0,136.0,-26.205,-33.058,-18.989,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,estimated at least 50% of measured,revision sensitivity,87.0,136.0,-36.288,-44.318,-27.423,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,estimated at least 75% of measured,revision sensitivity,64.0,136.0,-53.458,-62.619,-44.087,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,estimated at least as high as measured,revision sensitivity,43.0,136.0,-69.48,-78.38,-60.847,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,agreement within 0.5 to 2 fold,already reported,74.0,136.0,-45.83,-53.644,-36.296,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,agreement within 0.67 to 1.5 fold,revision sensitivity,48.0,136.0,-63.08,-71.745,-51.432,True,14
+Full output gene set,Measured half B (evaluation floor),evaluation floor,absolute abundance error (percentage points),revision sensitivity,2.588,0.0,2.729,2.113,3.366,True,14
+Full output gene set,Flanking-day mixture,internal reference,estimated at least 25% of measured,already reported,102.0,102.0,2.48,-7.361,14.116,False,14
+Full output gene set,Flanking-day mixture,internal reference,estimated at least 50% of measured,revision sensitivity,87.0,74.0,13.657,2.879,25.333,True,14
+Full output gene set,Flanking-day mixture,internal reference,estimated at least 75% of measured,revision sensitivity,64.0,48.0,16.409,7.251,26.757,True,14
+Full output gene set,Flanking-day mixture,internal reference,estimated at least as high as measured,revision sensitivity,43.0,28.0,12.767,5.796,19.886,True,14
+Full output gene set,Flanking-day mixture,internal reference,agreement within 0.5 to 2 fold,already reported,74.0,69.0,7.64,-3.464,19.685,False,14
+Full output gene set,Flanking-day mixture,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,48.0,50.0,4.584,-7.881,16.89,False,14
+Full output gene set,Flanking-day mixture,internal reference,absolute abundance error (percentage points),revision sensitivity,2.588,2.476,-0.073,-0.782,0.55,False,14
+Full output gene set,Starting day,internal reference,estimated at least 25% of measured,already reported,102.0,75.0,22.234,8.219,38.531,True,14
+Full output gene set,Starting day,internal reference,estimated at least 50% of measured,revision sensitivity,87.0,63.0,21.201,9.934,34.416,True,14
+Full output gene set,Starting day,internal reference,estimated at least 75% of measured,revision sensitivity,64.0,46.0,15.006,5.254,25.519,True,14
+Full output gene set,Starting day,internal reference,estimated at least as high as measured,revision sensitivity,43.0,35.0,7.066,-0.936,15.618,False,14
+Full output gene set,Starting day,internal reference,agreement within 0.5 to 2 fold,already reported,74.0,56.0,16.365,5.753,27.42,True,14
+Full output gene set,Starting day,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,48.0,33.0,13.318,4.347,22.555,True,14
+Full output gene set,Starting day,internal reference,absolute abundance error (percentage points),revision sensitivity,2.588,3.313,-0.978,-1.791,-0.233,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,estimated at least 25% of measured,already reported,99.0,136.0,-27.812,-36.297,-19.386,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,estimated at least 50% of measured,revision sensitivity,80.0,136.0,-42.725,-52.763,-32.009,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,estimated at least 75% of measured,revision sensitivity,63.0,136.0,-56.647,-69.794,-43.16,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,estimated at least as high as measured,revision sensitivity,36.0,136.0,-76.788,-85.55,-68.411,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,agreement within 0.5 to 2 fold,already reported,69.0,136.0,-50.237,-59.724,-39.301,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,agreement within 0.67 to 1.5 fold,revision sensitivity,50.0,136.0,-65.067,-76.043,-52.208,True,14
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,absolute abundance error (percentage points),revision sensitivity,2.553,0.0,2.76,2.076,3.434,True,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,estimated at least 25% of measured,already reported,99.0,104.0,0.458,-12.437,13.84,False,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,estimated at least 50% of measured,revision sensitivity,80.0,84.0,-0.156,-6.846,6.341,False,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,estimated at least 75% of measured,revision sensitivity,63.0,44.0,15.748,7.162,26.122,True,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,estimated at least as high as measured,revision sensitivity,36.0,26.0,7.9,2.175,14.103,True,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,agreement within 0.5 to 2 fold,already reported,69.0,81.0,-5.713,-13.081,2.528,False,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,50.0,53.0,0.041,-11.161,12.458,False,14
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,absolute abundance error (percentage points),revision sensitivity,2.553,2.385,0.032,-0.568,0.521,False,14
+"scNODE genes, 2,000",Starting day,internal reference,estimated at least 25% of measured,already reported,99.0,73.0,21.925,8.92,36.418,True,14
+"scNODE genes, 2,000",Starting day,internal reference,estimated at least 50% of measured,revision sensitivity,80.0,58.0,17.088,5.843,28.404,True,14
+"scNODE genes, 2,000",Starting day,internal reference,estimated at least 75% of measured,revision sensitivity,63.0,46.0,11.711,4.243,19.544,True,14
+"scNODE genes, 2,000",Starting day,internal reference,estimated at least as high as measured,revision sensitivity,36.0,33.0,1.163,-6.676,8.201,False,14
+"scNODE genes, 2,000",Starting day,internal reference,agreement within 0.5 to 2 fold,already reported,69.0,51.0,13.91,2.911,25.859,True,14
+"scNODE genes, 2,000",Starting day,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,50.0,38.0,8.047,1.205,15.41,True,14
+"scNODE genes, 2,000",Starting day,internal reference,absolute abundance error (percentage points),revision sensitivity,2.553,3.293,-0.898,-1.576,-0.242,True,14
+"scNODE genes, 2,000",scNODE,published,estimated at least 25% of measured,already reported,99.0,77.0,19.22,7.786,32.015,True,14
+"scNODE genes, 2,000",scNODE,published,estimated at least 50% of measured,revision sensitivity,80.0,66.0,11.496,0.091,23.09,True,14
+"scNODE genes, 2,000",scNODE,published,estimated at least 75% of measured,revision sensitivity,63.0,51.0,7.141,-5.544,21.019,False,14
+"scNODE genes, 2,000",scNODE,published,estimated at least as high as measured,revision sensitivity,36.0,41.0,-4.954,-11.38,2.049,False,14
+"scNODE genes, 2,000",scNODE,published,agreement within 0.5 to 2 fold,already reported,69.0,48.0,15.109,2.642,27.251,True,14
+"scNODE genes, 2,000",scNODE,published,agreement within 0.67 to 1.5 fold,revision sensitivity,50.0,34.0,9.263,-2.27,22.569,False,14
+"scNODE genes, 2,000",scNODE,published,absolute abundance error (percentage points),revision sensitivity,2.553,3.726,-1.215,-2.037,-0.489,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,estimated at least 25% of measured,already reported,96.0,136.0,-30.429,-40.136,-20.933,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,estimated at least 50% of measured,revision sensitivity,78.0,136.0,-45.655,-57.596,-33.407,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,estimated at least 75% of measured,revision sensitivity,58.0,136.0,-61.583,-72.062,-51.644,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,estimated at least as high as measured,revision sensitivity,36.0,136.0,-76.956,-85.96,-68.777,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,agreement within 0.5 to 2 fold,already reported,71.0,136.0,-50.133,-62.247,-38.31,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,136.0,-64.876,-76.226,-51.894,True,14
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,absolute abundance error (percentage points),revision sensitivity,2.392,0.0,2.566,1.937,3.239,True,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,estimated at least 25% of measured,already reported,96.0,106.0,-4.122,-16.437,7.343,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,estimated at least 50% of measured,revision sensitivity,78.0,85.0,-2.821,-12.132,7.867,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,estimated at least 75% of measured,revision sensitivity,58.0,55.0,4.069,-2.589,11.017,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,estimated at least as high as measured,revision sensitivity,36.0,30.0,3.665,-2.583,9.868,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,agreement within 0.5 to 2 fold,already reported,71.0,80.0,-4.081,-14.296,7.196,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,59.0,-3.354,-13.754,7.383,False,14
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,absolute abundance error (percentage points),revision sensitivity,2.392,2.161,0.163,-0.267,0.577,False,14
+"Squidiff genes, 500 shared",Starting day,internal reference,estimated at least 25% of measured,already reported,96.0,77.0,17.238,6.025,28.166,True,14
+"Squidiff genes, 500 shared",Starting day,internal reference,estimated at least 50% of measured,revision sensitivity,78.0,59.0,15.694,7.749,22.964,True,14
+"Squidiff genes, 500 shared",Starting day,internal reference,estimated at least 75% of measured,revision sensitivity,58.0,48.0,6.404,-4.088,16.973,False,14
+"Squidiff genes, 500 shared",Starting day,internal reference,estimated at least as high as measured,revision sensitivity,36.0,34.0,0.814,-6.473,7.651,False,14
+"Squidiff genes, 500 shared",Starting day,internal reference,agreement within 0.5 to 2 fold,already reported,71.0,52.0,15.694,7.232,23.785,True,14
+"Squidiff genes, 500 shared",Starting day,internal reference,agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,37.0,9.325,1.96,17.424,True,14
+"Squidiff genes, 500 shared",Starting day,internal reference,absolute abundance error (percentage points),revision sensitivity,2.392,3.034,-0.75,-1.248,-0.287,True,14
+"Squidiff genes, 500 shared",Squidiff,published,estimated at least 25% of measured,already reported,96.0,22.0,52.519,38.878,65.654,True,14
+"Squidiff genes, 500 shared",Squidiff,published,estimated at least 50% of measured,revision sensitivity,78.0,17.0,40.344,26.154,54.027,True,14
+"Squidiff genes, 500 shared",Squidiff,published,estimated at least 75% of measured,revision sensitivity,58.0,15.0,25.577,11.411,37.441,True,14
+"Squidiff genes, 500 shared",Squidiff,published,estimated at least as high as measured,revision sensitivity,36.0,12.0,12.555,-0.113,23.654,False,14
+"Squidiff genes, 500 shared",Squidiff,published,agreement within 0.5 to 2 fold,already reported,71.0,9.0,41.688,26.683,55.623,True,14
+"Squidiff genes, 500 shared",Squidiff,published,agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,4.0,30.987,17.516,43.335,True,14
+"Squidiff genes, 500 shared",Squidiff,published,absolute abundance error (percentage points),revision sensitivity,2.392,5.803,-3.376,-4.716,-2.174,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",estimated at least 25% of measured,already reported,96.0,24.0,50.12,36.494,63.686,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",estimated at least 50% of measured,revision sensitivity,78.0,16.0,40.281,24.375,55.894,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",estimated at least 75% of measured,revision sensitivity,58.0,13.0,26.243,10.569,40.37,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",estimated at least as high as measured,revision sensitivity,36.0,11.0,12.774,-0.904,24.402,False,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",agreement within 0.5 to 2 fold,already reported,71.0,7.0,43.266,29.601,58.105,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,2.0,33.219,20.881,47.558,True,14
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",absolute abundance error (percentage points),revision sensitivity,2.392,5.292,-2.918,-4.278,-1.806,True,14
+"Squidiff genes, 500 shared",scGen,published,estimated at least 25% of measured,already reported,96.0,90.0,3.724,-6.226,13.49,False,14
+"Squidiff genes, 500 shared",scGen,published,estimated at least 50% of measured,revision sensitivity,78.0,70.0,3.801,-3.623,11.841,False,14
+"Squidiff genes, 500 shared",scGen,published,estimated at least 75% of measured,revision sensitivity,58.0,51.0,2.474,-6.054,11.198,False,14
+"Squidiff genes, 500 shared",scGen,published,estimated at least as high as measured,revision sensitivity,36.0,40.0,-5.372,-11.925,0.381,False,14
+"Squidiff genes, 500 shared",scGen,published,agreement within 0.5 to 2 fold,already reported,71.0,59.0,6.631,-1.343,15.28,False,14
+"Squidiff genes, 500 shared",scGen,published,agreement within 0.67 to 1.5 fold,revision sensitivity,51.0,37.0,9.04,3.524,14.304,True,14
+"Squidiff genes, 500 shared",scGen,published,absolute abundance error (percentage points),revision sensitivity,2.392,2.879,-0.468,-0.897,-0.072,True,14

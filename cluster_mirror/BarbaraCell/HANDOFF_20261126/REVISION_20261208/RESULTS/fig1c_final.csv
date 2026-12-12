@@ -1,0 +1,25 @@
+day,panel,reach,mixing,alignment_disparity
+3,"Measured, other half",0.9507,0.4956,
+3,CellLapse,0.7487,0.0304,
+3,OT-CFM,0.134,0.0002,
+3,scNODE,0.0713,0.0,
+4,"Measured, other half",0.9507,0.4977,
+4,CellLapse,0.7753,0.1173,
+4,OT-CFM,0.5313,0.0122,
+4,scNODE,0.5113,0.0088,
+5,"Measured, other half",0.9547,0.5037,0.0
+5,CellLapse,0.7933,0.1076,0.271
+5,OT-CFM,0.6493,0.034,0.502
+5,scNODE,0.47,0.0105,0.205
+6,"Measured, other half",0.9533,0.5002,
+6,CellLapse,0.8847,0.2351,
+6,OT-CFM,0.6987,0.0656,
+6,scNODE,0.4807,0.0201,
+7,"Measured, other half",0.9567,0.5017,
+7,CellLapse,0.8533,0.1936,
+7,OT-CFM,0.8227,0.1187,
+7,scNODE,0.5333,0.016,
+14,"Measured, other half",0.9467,0.504,
+14,CellLapse,0.6467,0.0637,
+14,OT-CFM,0.5127,0.0238,
+14,scNODE,0.262,0.0039,

@@ -1,0 +1,170 @@
+#!/usr/bin/env python
+"""Run a figure script from a checkout of this repository.
+
+The figure scripts name the absolute paths of the machine the paper was produced on,
+because they are the record of how each published figure was made. This launcher does
+not edit them. It redirects those two path prefixes, for reads and for writes, into the
+checkout:
+
+    /u/project/xyang123/amwang/project/BarbaraCell/  ->  <repo>/cluster_mirror/BarbaraCell/
+    /u/scratch/a/amwang/                             ->  <repo>/cluster_mirror/scratch_amwang/
+
+The inputs every published figure needs are already under cluster_mirror/. Anything a
+script writes is created under the same tree, so a rerun overwrites its own outputs and
+leaves the repository's published copies in figures/rendered/ alone.
+
+Usage, from this directory:
+
+    python run_figure.py fig1_overview.py
+"""
+import builtins
+import os
+import runpy
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MIRROR = os.path.join(ROOT, "cluster_mirror")
+MAP = (
+    ("/u/project/xyang123/amwang/project/BarbaraCell/", os.path.join(MIRROR, "BarbaraCell") + os.sep),
+    ("/u/scratch/a/amwang/", os.path.join(MIRROR, "scratch_amwang") + os.sep),
+)
+
+
+def remap(p):
+    """Return p with a recorded machine prefix replaced by its place in the checkout."""
+    try:
+        s = os.fspath(p)
+    except TypeError:
+        return p
+    if not isinstance(s, str):
+        return p
+    for old, new in MAP:
+        if s.startswith(old):
+            return new + s[len(old):]
+    return s
+
+
+def _parent(p):
+    d = os.path.dirname(p)
+    if d and not os.path.isdir(d):
+        os.makedirs(d, exist_ok=True)
+
+
+_open = builtins.open
+
+
+def _open_remapped(file, mode="r", *a, **k):
+    f = remap(file)
+    if isinstance(f, str) and any(c in str(mode) for c in "wxa"):
+        _parent(f)
+    return _open(f, mode, *a, **k)
+
+
+builtins.open = _open_remapped
+
+for _mod, _name in (
+    (os.path, "exists"), (os.path, "isfile"), (os.path, "isdir"), (os.path, "getsize"),
+    (os, "listdir"), (os, "makedirs"), (os, "remove"),
+):
+    _orig = getattr(_mod, _name)
+
+    def _wrap(orig=_orig):
+        def w(p, *a, **k):
+            return orig(remap(p), *a, **k)
+        return w
+
+    setattr(_mod, _name, _wrap())
+
+import numpy as np          # noqa: E402
+import pandas as pd         # noqa: E402
+import matplotlib           # noqa: E402
+
+matplotlib.use(os.environ.get("MPLBACKEND", "Agg"))
+import matplotlib.figure    # noqa: E402
+
+for _obj, _name, _write in (
+    (np, "load", False), (np, "loadtxt", False), (np, "save", True), (np, "savez", True),
+    (np, "savez_compressed", True), (np, "savetxt", True),
+    (pd, "read_csv", False), (pd, "read_table", False), (pd, "read_json", False),
+    (pd, "read_parquet", False),
+):
+    _orig = getattr(_obj, _name)
+
+    def _wrap(orig=_orig, write=_write):
+        def w(p, *a, **k):
+            q = remap(p)
+            if write and isinstance(q, str):
+                _parent(q)
+            return orig(q, *a, **k)
+        return w
+
+    setattr(_obj, _name, _wrap())
+
+_savefig = matplotlib.figure.Figure.savefig
+
+
+def _savefig_remapped(self, fname, *a, **k):
+    q = remap(fname)
+    if isinstance(q, str):
+        _parent(q)
+    return _savefig(self, q, *a, **k)
+
+
+matplotlib.figure.Figure.savefig = _savefig_remapped
+
+_to_csv = pd.DataFrame.to_csv
+
+
+def _to_csv_remapped(self, path_or_buf=None, *a, **k):
+    if isinstance(path_or_buf, (str, bytes, os.PathLike)):
+        q = remap(path_or_buf)
+        _parent(q)
+        return _to_csv(self, q, *a, **k)
+    return _to_csv(self, path_or_buf, *a, **k)
+
+
+pd.DataFrame.to_csv = _to_csv_remapped
+
+# PyMuPDF opens and saves files in C, so those calls do not pass through builtins.open.
+try:
+    import fitz as _fz
+except ImportError:  # pragma: no cover
+    try:
+        import pymupdf as _fz
+    except ImportError:
+        _fz = None
+if _fz is not None:
+    _DOC = _fz.Document
+    _fz_open = _fz.open
+
+    def _fz_open_remapped(*a, **k):
+        if a and isinstance(a[0], (str, bytes, os.PathLike)):
+            a = (remap(a[0]),) + a[1:]
+        if "filename" in k and isinstance(k["filename"], (str, bytes, os.PathLike)):
+            k["filename"] = remap(k["filename"])
+        return _fz_open(*a, **k)
+
+    _fz.open = _fz_open_remapped
+
+    def _patch_save(cls):
+        _orig = cls.save
+
+        def w(self, filename, *a, **k):
+            q = remap(filename)
+            if isinstance(q, str):
+                _parent(q)
+            return _orig(self, q, *a, **k)
+
+        cls.save = w
+
+    _patch_save(_DOC)
+    _patch_save(_fz.Pixmap)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    target = sys.argv[1]
+    sys.argv = sys.argv[1:]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    runpy.run_path(target, run_name="__main__")

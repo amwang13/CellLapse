@@ -1,0 +1,14 @@
+final_figure	internal_name	scripts	composition_spec	parts	source_data
+Figure1	Fig1_overview	fig1_overview.py	v7_spec_fig1_ed7.json	f1 = fig1_overview.py	fig1_overview_source.csv
+Figure2	Fig2_bloodvessel_analysis	fig2_bv_showcase.py; fig2_bv_showcase_v5.py; fig4_pooled_v5.py	v5_spec_fig2.json	f2 = fig2_bv_showcase.py; f2v5 = fig2_bv_showcase_v5.py; f4v5 = fig4_pooled_v5.py	fig2_bv_showcase_source.csv; fig2_bv_showcase_v5_source.csv; fig4_pooled_source.csv
+Figure3	Fig3_published_generators	figED_subpopulations.py; fig3d_three_courses_v7.py; fig6_generators_user_v5.py; fig6_systems.py	v7_spec_fig3.json	ed9 = figED_subpopulations.py; f3d3 = fig3d_three_courses_v7.py; f3design = vector drawing, supplied in cluster_mirror; f5v5 = fig6_generators_user_v5.py; f6 = fig6_systems.py	figED_subpopulations_source.csv; fig3d_three_courses_v7_source.csv; fig6_generators_user_v5_source.csv; fig6_systems_source.csv
+Figure4	Fig4_sequenced_days_and_transfer	fig3_flexible_days.py (FLEX_SOURCE=new); fig7_transfer_v6.py (run it through run_f7_additive.py)	v5_spec_fig4.json	f3 = fig3_flexible_days.py with FLEX_SOURCE=new; f7 = run_f7_additive.py	fig3_flexible_days_newhead_source.csv; f7_source.csv
+SupplementaryFigure1	ED02_marker_positive_cells	ds133_fig2.py	built by one script, not composed	single panel set	positive_cells_timing_v2_source.csv
+SupplementaryFigure2	ED03_downstream_analyses	fig4_pooled_v5.py	built by one script, not composed	single panel set	fig4_pooled_v5_source.csv
+SupplementaryFigure3	ED05_mean_expression_and_systems	figED3_v5.py	built by one script, not composed	single panel set	ED05_mean_expression_and_systems_source.csv
+SupplementaryFigure4	SuppFig5_subpopulations	figED_subpopulations.py	built by one script, not composed	single panel set	SuppFig5_subpopulations_source.csv
+SupplementaryFigure5	SuppFig4_first_last_six_courses	figED_firstlast_user.py	built by one script, not composed	single panel set	SuppFig4_first_last_six_courses_source.csv
+SupplementaryFigure6	ED07_any_days_gene_space	fig3_flexible_days.py (default FLEX_SOURCE=old)	built by one script, not composed	single panel set	ED07_any_days_gene_space_source.csv
+SupplementaryFigure7	SuppFig9_any_days_genes	fig3_flexible_days.py (FLEX_SOURCE=new, once with FLEX_READOUT=latent and once with FLEX_READOUT=gene); v5A_compose_S10.py	built by one script, not composed	single panel set	fig3_flexible_days_newhead_source.csv; fig3_flexible_days_newhead_gene_source.csv
+SupplementaryFigure8	SuppFig8_sampling_ablation	fig_supp8_sampling_ablation.py	built by one script, not composed	single panel set	SuppFig8_sampling_ablation_source.csv
+SupplementaryFigure9	SuppFig13_developmental_programs	fig_supp9_programs.py	built by one script, not composed	single panel set	SuppFig9_developmental_programs_source.csv

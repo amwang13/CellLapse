@@ -1,0 +1,18 @@
+gene_panel,arm,arm_kind,n_targets,recovered_25,recovered_50,recovered_75,recovered_100,within_2fold,within_1_5fold,median_abs_error_pp,mean_abs_error_pp,n_underestimated,n_overestimated,n_zero_predicted
+Full output gene set,Measured half B (evaluation floor),evaluation floor,136,136,136,136,136,136,136,0.0,0.0,0,0,0
+Full output gene set,Flanking-day mixture,internal reference,136,102,74,48,28,69,50,1.634,2.476,108,28,3
+Full output gene set,Starting day,internal reference,136,75,63,46,35,56,33,2.328,3.313,101,35,35
+Full output gene set,OT-CFM,published,136,91,72,57,40,66,44,2.037,2.855,96,40,3
+Full output gene set,CellLapse,this work,136,102,87,64,43,74,48,1.97,2.588,93,43,3
+"Squidiff genes, 500 shared",Measured half B (evaluation floor),evaluation floor,136,136,136,136,136,136,136,0.0,0.0,0,0,0
+"Squidiff genes, 500 shared",Flanking-day mixture,internal reference,136,106,85,55,30,80,59,1.305,2.161,106,29,8
+"Squidiff genes, 500 shared",Starting day,internal reference,136,77,59,48,34,52,37,1.921,3.034,102,34,24
+"Squidiff genes, 500 shared",Squidiff,published,136,22,17,15,12,9,4,2.823,5.803,124,12,54
+"Squidiff genes, 500 shared",scGen,published,136,90,70,51,40,59,37,1.721,2.879,96,40,8
+"Squidiff genes, 500 shared",Squidiff_offset_corrected,"published, archived variant",136,24,16,13,11,7,2,2.949,5.292,125,11,45
+"Squidiff genes, 500 shared",CellLapse,this work,136,96,78,58,36,71,51,1.478,2.392,100,36,4
+"scNODE genes, 2,000",Measured half B (evaluation floor),evaluation floor,136,136,136,136,136,136,136,0.0,0.0,0,0,0
+"scNODE genes, 2,000",Flanking-day mixture,internal reference,136,104,84,44,26,81,53,1.628,2.385,110,26,4
+"scNODE genes, 2,000",Starting day,internal reference,136,73,58,46,33,51,38,2.27,3.293,103,32,29
+"scNODE genes, 2,000",scNODE,published,136,77,66,51,41,48,34,2.526,3.726,95,41,21
+"scNODE genes, 2,000",CellLapse,this work,136,99,80,63,36,69,50,1.691,2.553,100,36,2

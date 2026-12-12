@@ -1,0 +1,15 @@
+design,design_label,course,metric,full_model,control,difference,ci_lo,ci_hi,excludes_zero,n_pairs
+e0,Endpoints only,blood vessel,energy_pc50,6.5281,7.1974,-0.6693,-2.104,0.869,False,18
+e0,Endpoints only,inner ear,energy_pc50,5.9038,6.3568,-0.453,-1.275,0.686,False,24
+e0,Endpoints only,blood vessel,coverage_measured,0.3327,0.1901,0.1426,0.062,0.232,True,18
+e0,Endpoints only,inner ear,coverage_measured,0.4035,0.2918,0.1117,0.039,0.185,True,24
+a_0_6_21,"Days 0, 6 and 21",blood vessel,energy_pc50,3.8274,3.02,0.8074,0.171,1.761,True,15
+a_0_6_21,"Days 0, 6 and 21",blood vessel,coverage_measured,0.6133,0.5364,0.0769,0.015,0.138,True,15
+a_0_3_21,"Days 0, 3 and 21",blood vessel,energy_pc50,7.3111,5.1225,2.1887,0.865,3.503,True,15
+a_0_3_21,"Days 0, 3 and 21",blood vessel,coverage_measured,0.2951,0.3689,-0.0738,-0.172,-0.006,True,15
+a4,Four sampled days,blood vessel,energy_pc50,4.2427,3.3433,0.8994,0.207,1.759,True,12
+a4,Four sampled days,inner ear,energy_pc50,4.6001,3.9111,0.689,-0.521,2.383,False,18
+a4,Four sampled days,blood vessel,coverage_measured,0.5595,0.4801,0.0794,-0.001,0.165,False,12
+a4,Four sampled days,inner ear,coverage_measured,0.5493,0.5519,-0.0026,-0.121,0.1,False,18
+dense,One day withheld,blood vessel,energy_pc50,2.6743,1.8102,0.8641,0.447,1.274,True,18
+dense,One day withheld,inner ear,energy_pc50,2.5691,2.0504,0.5187,-0.065,1.183,False,24

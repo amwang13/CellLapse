@@ -1,0 +1,49 @@
+course,vs,metric,full_model,reference,mean_diff,ci_lo,ci_hi,favours,excludes_zero,n_pairs,n_full_better
+inner ear,A2 no-dynamics control,energy_pc50,5.9038,6.3568,-0.453,-1.275,0.686,full model,False,24,17
+inner ear,A2 no-dynamics control,composition_tv,0.4541,0.3747,0.0793,0.004,0.173,reference,True,24,10
+inner ear,A2 no-dynamics control,coverage_measured,0.4035,0.2918,0.1117,0.039,0.185,full model,True,24,18
+inner ear,A2 no-dynamics control,skill_vs_linear_interp,-0.0079,-0.0227,0.0149,-0.119,0.136,full model,False,24,13
+inner ear,A2 no-dynamics control,zero_frac_mae_trainthr,0.0848,0.0754,0.0094,0.004,0.016,reference,True,24,3
+inner ear,A2 no-dynamics control,gene_variance_pearson,0.8291,0.8428,-0.0138,-0.03,-0.0,reference,True,24,9
+inner ear,A3 start-day floor,energy_pc50,5.9038,16.696,-10.7922,-16.293,-5.471,full model,True,24,23
+inner ear,A3 start-day floor,composition_tv,0.4541,0.7205,-0.2665,-0.509,-0.025,full model,True,24,21
+inner ear,A3 start-day floor,coverage_measured,0.4035,0.0034,0.4001,0.212,0.61,full model,True,24,24
+inner ear,A3 start-day floor,skill_vs_linear_interp,-0.0079,-4.6558,4.648,0.466,10.987,full model,True,24,23
+inner ear,A3 start-day floor,zero_frac_mae_trainthr,0.0848,0.0882,-0.0033,-0.023,0.014,full model,False,24,10
+inner ear,A3 start-day floor,gene_variance_pearson,0.8291,0.7257,0.1034,0.036,0.177,full model,True,24,23
+inner ear,A4 measured endpoint mixture,energy_pc50,5.9038,6.2721,-0.3683,-1.2,0.776,full model,False,24,17
+inner ear,A4 measured endpoint mixture,composition_tv,0.4541,0.3773,0.0767,0.002,0.17,reference,True,24,10
+inner ear,A4 measured endpoint mixture,coverage_measured,0.4035,0.2745,0.129,0.064,0.196,full model,True,24,20
+inner ear,A4 measured endpoint mixture,skill_vs_linear_interp,-0.0079,-0.0,-0.0079,-0.138,0.109,reference,False,24,12
+inner ear,A4 measured endpoint mixture,zero_frac_mae_trainthr,0.0848,0.0753,0.0096,0.004,0.016,reference,True,24,3
+inner ear,A4 measured endpoint mixture,gene_variance_pearson,0.8291,0.8449,-0.0159,-0.031,-0.003,reference,True,24,6
+inner ear,nearest sequenced day,energy_pc50,5.9038,11.042,-5.1382,-8.971,-1.7,full model,True,24,21
+inner ear,nearest sequenced day,composition_tv,0.4541,0.5124,-0.0583,-0.217,0.092,full model,False,24,15
+inner ear,nearest sequenced day,coverage_measured,0.4035,0.2217,0.1819,0.069,0.319,full model,True,24,19
+inner ear,nearest sequenced day,skill_vs_linear_interp,-0.0079,-0.5415,0.5337,0.105,1.188,full model,True,24,21
+inner ear,nearest sequenced day,zero_frac_mae_trainthr,0.0848,0.0776,0.0072,-0.001,0.016,reference,False,24,10
+inner ear,nearest sequenced day,gene_variance_pearson,0.8291,0.7931,0.0359,-0.0,0.078,full model,False,24,17
+blood vessel,A2 no-dynamics control,energy_pc50,6.5281,7.1974,-0.6693,-2.104,0.869,full model,False,18,12
+blood vessel,A2 no-dynamics control,composition_tv,0.3746,0.3729,0.0017,-0.117,0.122,reference,False,18,10
+blood vessel,A2 no-dynamics control,coverage_measured,0.3327,0.1901,0.1426,0.062,0.232,full model,True,18,16
+blood vessel,A2 no-dynamics control,skill_vs_linear_interp,0.0093,-0.0075,0.0168,-0.142,0.165,full model,False,18,11
+blood vessel,A2 no-dynamics control,zero_frac_mae_trainthr,0.0754,0.0662,0.0092,0.001,0.018,reference,True,18,8
+blood vessel,A2 no-dynamics control,gene_variance_pearson,0.8001,0.8192,-0.019,-0.049,0.011,reference,False,18,7
+blood vessel,A3 start-day floor,energy_pc50,6.5281,17.5227,-10.9946,-17.669,-5.548,full model,True,18,17
+blood vessel,A3 start-day floor,composition_tv,0.3746,0.6444,-0.2698,-0.541,-0.061,full model,True,18,15
+blood vessel,A3 start-day floor,coverage_measured,0.3327,0.0254,0.3073,0.155,0.489,full model,True,18,18
+blood vessel,A3 start-day floor,skill_vs_linear_interp,0.0093,-1.2845,1.2938,0.464,2.5,full model,True,18,17
+blood vessel,A3 start-day floor,zero_frac_mae_trainthr,0.0754,0.0871,-0.0117,-0.025,0.002,full model,False,18,13
+blood vessel,A3 start-day floor,gene_variance_pearson,0.8001,0.6899,0.1103,0.035,0.206,full model,True,18,16
+blood vessel,A4 measured endpoint mixture,energy_pc50,6.5281,7.0534,-0.5254,-1.971,1.044,full model,False,18,13
+blood vessel,A4 measured endpoint mixture,composition_tv,0.3746,0.3729,0.0016,-0.117,0.122,reference,False,18,10
+blood vessel,A4 measured endpoint mixture,coverage_measured,0.3327,0.184,0.1487,0.072,0.238,full model,True,18,16
+blood vessel,A4 measured endpoint mixture,skill_vs_linear_interp,0.0093,-0.0,0.0093,-0.153,0.163,full model,False,18,11
+blood vessel,A4 measured endpoint mixture,zero_frac_mae_trainthr,0.0754,0.0659,0.0095,0.001,0.019,reference,True,18,8
+blood vessel,A4 measured endpoint mixture,gene_variance_pearson,0.8001,0.8192,-0.0191,-0.049,0.011,reference,False,18,7
+blood vessel,nearest sequenced day,energy_pc50,6.5281,12.9494,-6.4213,-10.507,-2.439,full model,True,18,15
+blood vessel,nearest sequenced day,composition_tv,0.3746,0.4886,-0.1141,-0.256,0.002,full model,False,18,15
+blood vessel,nearest sequenced day,coverage_measured,0.3327,0.1403,0.1924,0.079,0.326,full model,True,18,17
+blood vessel,nearest sequenced day,skill_vs_linear_interp,0.0093,-0.5698,0.5791,0.185,1.025,full model,True,18,15
+blood vessel,nearest sequenced day,zero_frac_mae_trainthr,0.0754,0.0797,-0.0043,-0.017,0.008,full model,False,18,10
+blood vessel,nearest sequenced day,gene_variance_pearson,0.8001,0.7449,0.0552,0.004,0.11,full model,True,18,13

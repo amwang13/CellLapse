@@ -1,0 +1,14 @@
+component tested,comparator,comparisons,intervals excluding zero,"of those, favour CellLapse"
+count output,CellLapse as it runs (counts) against OT-CFM as it runs (continuous),3,3,3
+count output,CellLapse as it runs against CellLapse count-sampled,3,3,3
+count output,CellLapse as it runs against the Poisson oracle of the true mean,3,2,2
+count output,CellLapse as it runs against the measured floor (other half of the day),3,3,0
+count output,"CellLapse as it runs against the neighbouring measured days, mixed",3,2,0
+count output,CellLapse count-sampled against OT-CFM count-sampled,3,1,0
+count output,OT-CFM count-sampled against OT-CFM as it runs,3,3,0
+count output,OT-CFM count-sampled against the Poisson oracle of the true mean,3,0,0
+frozen representation,50 principal components,10,2,1
+frozen representation,"random projection, 1,600 dimensions",10,4,0
+frozen representation,scVI latent space,10,2,0
+learned temporal dynamics,A2 no-dynamics control,46,23,4
+learned temporal dynamics,A3 start-day floor,46,38,38
