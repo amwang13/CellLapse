@@ -33,8 +33,10 @@ generated day is an output of the model, not an input.
 **Full output gene set**: the genes detected in at least 1% of the cells of a fold's training
 days. Cells of the withheld day never enter the rule.
 
-**Fold**: one withheld day of one time course and one seed. Seeds 42, 43 and 44 were run for
-every result, giving 84 folds.
+**Fold**: one trained model, defined by a time course, a sampling design and a seed. Seeds 42,
+43 and 44 were run for every result, giving 138 folds over six time courses: 84 leave-one-day-out
+folds on the inner-ear and blood-vessel courses, 18 leave-one-day-out folds on the epicardioid
+course, and 36 folds on the four courses held back until the settings were fixed.
 
 ---
 
@@ -152,9 +154,18 @@ export CELLLAPSE_DATA=/path/to/prepared/inputs   # AnnData inputs, one per time 
 export CELLLAPSE_WORK=/path/to/working/dir       # cache/, runs/ and scores/ are written here
 ```
 
-`celllapse/interp_score2.py` loads a fold's weights from the Hub and generates its withheld
-day, so no GPU training run is needed. Retraining from the measured data needs one GPU run
-per fold and seed.
+The trained folds are on the Hub, so no GPU training run is needed to generate a day.
+`fetch_weights.py` downloads a fold and writes it where `celllapse/` looks for it, together
+with the SDE step the paper used:
+
+```bash
+python fetch_weights.py --list                              # the 138 folds
+python fetch_weights.py --course blood_vessel --day 5       # three seeds, ~300 MB
+I2_TAG=_r1 python celllapse/interp_score2.py vasc 5 outer
+```
+
+`I2_TAG=_r1` selects the directories the published run wrote; without it the scorer looks in
+an empty tree. Retraining from the measured data instead needs one GPU run per fold and seed.
 
 ---
 
@@ -167,9 +178,10 @@ primary data are redistributed here.
 
 ## Notes
 
-- `run_figure.py` is the only file written for this release. The figure scripts carry the
-  absolute paths of the machine they were run on, and are published unedited as the record of
-  how each figure was made; the launcher redirects those paths into the checkout.
+- `run_figure.py` and `fetch_weights.py` are the only files written for this release. The
+  figure scripts carry the absolute paths of the machine they were run on, and are published
+  unedited as the record of how each figure was made; the launcher redirects those paths into
+  the checkout.
 - Inside `cluster_mirror/`, paths still carry `OrganoDynaSim_v2`, the project's former name,
   and some intermediate tables carry `StackOT`, the model's internal key, in column names.
   The figures and `figures/source_data/` use `CellLapse` throughout.
