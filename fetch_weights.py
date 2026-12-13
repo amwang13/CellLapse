@@ -15,7 +15,7 @@ withheld day, <work>/scores_r1/inner_<ds>_hold<day>.json carrying the SDE step t
 used. Set I2_TAG=_r1 when running celllapse/interp_score2.py so it looks in those
 directories.
 """
-import argparse, csv, io, json, os, sys, urllib.request
+import argparse, csv, hashlib, io, json, os, sys, urllib.request
 
 REPO = "amwang13/CellLapse"
 RAW = f"https://huggingface.co/{REPO}/raw/main"
@@ -69,6 +69,36 @@ def fetch(row, work, steps_only=None):
     return run
 
 
+def place_pipeline(work):
+    """Copy stack_pipeline.py to <work>/code/, where interp_train_r1.py and interp_score2.py
+    check its md5 against PIPE_MD5 before they will run."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = os.path.join(here, "celllapse", "stack_pipeline.py")
+    if not os.path.exists(src):
+        print("note: celllapse/stack_pipeline.py not next to this script; skipping "
+              "<work>/code/", file=sys.stderr)
+        return
+    want = None
+    try:
+        for line in open(os.path.join(here, "celllapse", "interp_common.py")):
+            if line.startswith("PIPE_MD5"):
+                want = line.split('"')[1]
+                break
+    except OSError:
+        pass
+    blob = open(src, "rb").read()
+    got = hashlib.md5(blob).hexdigest()
+    if want and got != want:
+        raise SystemExit(f"ERROR: celllapse/stack_pipeline.py has md5 {got}, but "
+                         f"interp_common.py declares PIPE_MD5 {want}. The scorer asserts "
+                         f"they match; the checkout has been modified.")
+    dest = os.path.join(work, "code", "stack_pipeline.py")
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "wb") as f:
+        f.write(blob)
+    print("placed", dest)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--course", help="blood_vessel, inner_ear, epicardioid, fetal_adrenal, fetal_lung or hesc_endothelium")
@@ -111,6 +141,8 @@ def main():
             only = [int(r["sde_step"])] if r["sde_step"] else None
         run = fetch(r, a.work, only)
         print("placed", run, flush=True)
+
+    place_pipeline(a.work)
 
     # the scorer reads the chosen step from scores<I2_TAG>/inner_<ds>_hold<day>.json
     for r in sel:

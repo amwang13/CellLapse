@@ -133,6 +133,10 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 | `figures/RESULTS/` | Per-fold score tables and cell sets the figure scripts read. |
 | `cluster_mirror/` | The 106 intermediate files the figures read, under the paths the scripts name. |
 | `results/` | The supplementary tables. See `results/README.md`. |
+| `docs/own_data.md` | Step-by-step walkthrough for running the pipeline on a new time course. |
+| `check_my_data.py` | Checks an `.h5ad` against what the pipeline needs and writes a filled-in config. |
+| `fetch_base.py` | Downloads the frozen Stack-Large base encoder, 2.6 GB. |
+| `fetch_weights.py` | Downloads published folds from Hugging Face and places them for the scorer. |
 
 ### Model files
 
@@ -175,7 +179,8 @@ imports `stack_protocol_model` from `CELLLAPSE_DATA`.
 
 The trained folds are on the Hub, so no GPU training run is needed to generate a day.
 `fetch_weights.py` downloads a fold and writes it where `celllapse/` looks for it, together
-with the SDE step the paper used:
+with the SDE step the paper used and a copy of `stack_pipeline.py` under `CELLLAPSE_WORK/code/`,
+whose md5 the scorer checks against `PIPE_MD5` before it will run:
 
 ```bash
 python fetch_weights.py --list                              # the 138 folds
@@ -190,6 +195,10 @@ an empty tree. Retraining from the measured data instead needs one GPU run per f
 
 ## Run it on your own time course
 
+**[docs/own_data.md](docs/own_data.md) is the step-by-step walkthrough**: what your AnnData
+has to contain, every config field, what each stage writes, how to read the held-out check,
+and what each error message means. The short version follows.
+
 The published folds reproduce the days in this paper; they cannot be applied to another
 dataset, because the decoder has one output per gene of its own fold's gene set and the SDE
 is fitted to that course. A new time course is trained from scratch. `stack_pipeline.py` does
@@ -199,8 +208,18 @@ it imports, is found:
 ```bash
 pip install -r requirements.txt
 python fetch_base.py                                  # Stack-Large, 2.6 GB, once
-python celllapse/stack_pipeline.py --make_config      # writes stack_config_template.yaml
+python check_my_data.py mydata.h5ad                   # check the object, get a filled-in config
+python celllapse/stack_pipeline.py --make_config      # or write the config from the template
 ```
+
+`check_my_data.py` reads the file with `h5py`, reports `BLOCK`/`WARN`/`OK` for everything the
+pipeline needs, and prints a config with your layers, time column and times already filled in
+(`--write_config out.yaml` saves it). Three of the problems it catches are otherwise silent:
+a `.raw` in the object makes the encoder read `.raw.X` instead of the arrays the config names;
+an `obs['organism']` column not spelled exactly `Homo sapiens` stops the encoder with a message
+that does not name the column; and mouse symbols match human ones once both sides are
+uppercased, so a mouse object trains to completion on a human-trained encoder and the
+embeddings mean nothing.
 
 Fill in the fields the template marks `YOU MUST FILL THESE`: the path to your `.h5ad`, which
 layer holds raw counts and which holds log1p(CP10K), the `obs` column with the time point, the
@@ -212,6 +231,10 @@ spacing is handled: times are mapped onto [0, 1] proportionally, so D0/D3/D14/D2
 ```bash
 python celllapse/stack_pipeline.py --config stack_config_template.yaml
 ```
+
+One line the template does not carry has to be added to the config: `ziln_dir: ./celllapse`.
+The decoder module sits there, while the pipeline's built-in default looks in
+`celllapse/models/`.
 
 The five stages are `encode, train, sde, validate, predict`, and `--only` runs a subset.
 Validation scores every SDE checkpoint on the held-out points and picks one; held-out Pearson
@@ -235,7 +258,8 @@ primary data are redistributed here.
 
 ## Notes
 
-- `run_figure.py`, `fetch_weights.py` and `fetch_base.py` are the only files written for this release. The
+- `run_figure.py`, `fetch_weights.py`, `fetch_base.py` and `check_my_data.py` are the only files
+  written for this release. The
   figure scripts carry the absolute paths of the machine they were run on, and are published
   unedited as the record of how each figure was made; the launcher redirects those paths into
   the checkout.
