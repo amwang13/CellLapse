@@ -42,16 +42,30 @@ course, and 36 folds on the four courses held back until the settings were fixed
 
 ## Install
 
-Python 3.10 on Linux.
+Install into a new environment: the pins below are exact, and dropping them into an
+environment you already use will move versions under your other work.
 
 ```bash
 git clone https://github.com/amwang13/CellLapse.git
 cd CellLapse
+python3.10 -m venv .venv && . .venv/bin/activate     # or: conda create -n celllapse python=3.10
 pip install -r requirements.txt
 ```
 
-The figure scripts need only the first block of `requirements.txt`. `torch`, `torchsde` and
-`geomloss` are for training and generation.
+That is everything the figures need. Training a new time course or generating cells also needs
+`torch`, and the pin in `requirements-train.txt` is the Linux CUDA 12.4 wheel this paper was
+produced with, which is the wrong build on a CPU-only machine, on another CUDA version, or on
+a Mac. Install torch for your own hardware first, then the rest:
+
+```bash
+pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu   # or your CUDA build
+pip install -r requirements-train.txt
+```
+
+Built and run on Linux with Python 3.10.13. Nothing here calls a scheduler, a shell, or a
+machine-specific path: the figure launcher redirects the absolute paths the scripts carry into
+the checkout, and the pipeline resolves config paths against the config file. macOS should
+work and is untested; Windows is untested.
 
 ---
 
@@ -206,7 +220,7 @@ that end to end; run it from its own directory path so that `ziln_calib_model.py
 it imports, is found:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-train.txt                 # after torch, see Install above
 python fetch_base.py                                  # Stack-Large, 2.6 GB, once
 python check_my_data.py mydata.h5ad                   # check the object, get a filled-in config
 python celllapse/stack_pipeline.py --make_config      # or write the config from the template

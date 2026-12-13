@@ -1,5 +1,12 @@
-# The environment the published figures were produced in (Python 3.10.13, Linux).
-# These are the versions that were installed when every figure in the paper was drawn.
+# Redrawing the published figures. Python 3.10 on Linux is what the paper was produced on
+# (3.10.13); these are the versions that were installed when every figure was drawn.
+#
+#   python -m venv .venv && . .venv/bin/activate     # or: conda create -n celllapse python=3.10
+#   pip install -r requirements.txt
+#   cd figures/scripts && python run_figure.py fig2_parts.py
+#
+# Training or generating needs more; see requirements-train.txt.
+
 numpy==1.26.4
 pandas==2.3.3
 scipy==1.15.3
@@ -11,17 +18,4 @@ umap-learn==0.5.12
 pillow==12.2.0
 pymupdf==1.28.2
 pyyaml==6.0.3
-
-# Training and generation only. The figure scripts do not need these.
-torch==2.6.0            # built against CUDA 12.4
-torchsde==0.2.6
-geomloss==0.3.1
-arc-stack==0.1.3        # the frozen Stack-Large base encoder (Arc Institute).
-                        # stack_pipeline.py and encode_modeC.py import stack.cli.embedding.
-                        # The weights are a separate 2.6 GB download: python fetch_base.py
-
-# Not on PyPI:
-#   stack_protocol_model  - the induction-window panels of the Stack release. interp_score2.py
-#                           imports stack_protocol_model.scripts.induction_window.panels from
-#                           the directory given by CELLLAPSE_DATA. Needed only for the
-#                           induction-window read-outs, not for training or generation.
+h5py==3.16.0

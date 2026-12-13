@@ -31,26 +31,50 @@ anything else.
 At least **500 cells per time point** is comfortable. Below that the pipeline still runs but
 subsamples with replacement and says so.
 
-**Hardware.** A GPU is used if `torch.cuda.is_available()`, otherwise everything falls back to
-CPU. Encoding 8,000 cells with a 217M-parameter encoder, then 20,000 adapter steps and 10,000
-SDE steps, is an overnight job on CPU and well under an hour on one modern GPU.
+**Hardware.** A GPU is used if `torch.cuda.is_available()` and everything falls back to CPU
+if not, so no GPU is required to finish a run. Plan the time from the encoder, which is the
+fixed cost. Measured here on CPU: 600 cells x 1,500 genes took 10.5 min on eight cores of a
+Xeon Gold 6240 at the default `encode_batch_size: 1`, which is **1.05 s per cell**. The
+default 2,000 cells at each of four time points is 8,000 cells, so budget **two to three
+hours of encoding on CPU** before training even starts, and raise `encode_batch_size` if you
+have the memory for it. Training follows, at `adapter_steps` plus `sde_steps`, and every SDE
+checkpoint is scored on the held-out points.
 
-**Disk.** 2.6 GB for the base encoder, plus the cache the pipeline writes (one float32 array
-of cells x 1,600 and one of cells x genes).
+**Disk.** 2.6 GB for the base encoder, plus the cache the pipeline writes: one float32 array of
+cells x 1,600 and one of cells x genes. For 8,000 cells and 5,000 genes that is about 210 MB.
 
 ---
 
 ## 1. Install
 
+Use a new environment. The pins are exact, so installing them into an environment you already
+work in will move versions under your other projects.
+
 ```bash
 git clone https://github.com/amwang13/CellLapse.git
 cd CellLapse
+python3.10 -m venv .venv && . .venv/bin/activate     # or: conda create -n celllapse python=3.10
 pip install -r requirements.txt
 ```
 
-`requirements.txt` pins the versions the paper was produced with, including `arc-stack`,
-which supplies the encoder code, and `torch`, `torchsde` and `geomloss`, which are needed for
-training and generation but not for redrawing figures.
+Then torch. The pin in `requirements-train.txt` is the Linux CUDA 12.4 wheel the paper was
+produced with, and that is the wrong build on a CPU-only machine, on a different CUDA version,
+or on a Mac. Take the install line for your own hardware from
+[pytorch.org](https://pytorch.org/get-started/locally/) and run it first; pip then leaves that
+torch in place.
+
+```bash
+pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu   # or your CUDA build
+pip install -r requirements-train.txt
+```
+
+`requirements-train.txt` also brings `arc-stack`, which supplies the encoder code, and
+`torchsde` and `geomloss`, which the SDE and the transport loss need.
+
+Everything here was built and run on Linux with Python 3.10.13. No scheduler, shell command or
+machine-specific path is involved: paths inside a config are resolved against the config file,
+so a config written on one machine moves with the directory it sits in. macOS should work and
+is untested; Windows is untested.
 
 ## 2. Fetch the frozen base encoder
 
@@ -171,6 +195,34 @@ The encode stage checks your two layers and warns rather than guesses: it report
 fraction of non-integer values in `counts_layer`, and the maximum of `lognorm_layer`, and says
 so if either looks like the wrong array. SCT or scran residuals look like counts and are not;
 the decoder would be misfit on them.
+
+A real encode run on a small object looks like this:
+
+```
+Stack-BASCOT pipeline | stages: ['encode']
+  device: cpu
+  time points ['D0', 'D6', 'D13', 'D36'] -> t [0.0, 0.1667, 0.3611, 1.0]
+  SDE anchors: ['D0', 'D36']   held out: ['D6', 'D13']
+
+=== ENCODE (frozen Stack-Large base) ===
+  counts_layer='counts': 0.0% non-integer values
+  lognorm_layer='X': max=5.55
+  WARNING: D0 has only 150 cells (<500); subsampling is with replacement so its
+  training cells will be largely duplicated.
+  gene filter: 1500 -> 1500 genes (detected in >= 1.0% of sampled cells).
+  encoding 600 cells x 1500 genes
+'organism' column not found, assuming all cells are valid
+  embeddings (600, 1600) in 10.5 min
+  cached -> .../run_cpu/cache
+
+DONE. outputs in .../run_cpu
+```
+
+Two lines there are worth recognising. The `t` values are the proportional mapping, not an
+even spread. And the unindented `'organism' column not found` comes from inside the encoder,
+not from this pipeline; it is the harmless case. The one to worry about is the opposite,
+an `organism` column that exists and is spelled something other than `Homo sapiens`, which
+stops the run instead.
 
 ## 6. Read the validation before you believe anything
 
