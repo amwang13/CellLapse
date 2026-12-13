@@ -140,7 +140,7 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 | --- | --- |
 | `interp_common.py` | Datasets, sequenced days, seeds, the step grid, the fold gene rule. |
 | `encode_modeC.py` | Encodes measured cells with the frozen encoder. |
-| `stack_pipeline.py` | The Stack encoding pipeline, used unchanged. |
+| `stack_pipeline.py` | End-to-end pipeline for a new time course: encode, train, integrate, validate, predict. See below. |
 | `interp_train_r1.py` | Trains the adapter, the SDE and the decoder for one fold. |
 | `ziln_calib_model.py` | The zero-inflated log-normal count decoder. |
 | `interp_score2.py` | Generates a withheld day and computes every read-out in the paper. |
@@ -188,6 +188,44 @@ an empty tree. Retraining from the measured data instead needs one GPU run per f
 
 ---
 
+## Run it on your own time course
+
+The published folds reproduce the days in this paper; they cannot be applied to another
+dataset, because the decoder has one output per gene of its own fold's gene set and the SDE
+is fitted to that course. A new time course is trained from scratch. `stack_pipeline.py` does
+that end to end; run it from its own directory path so that `ziln_calib_model.py`, the decoder
+it imports, is found:
+
+```bash
+pip install -r requirements.txt
+python fetch_base.py                                  # Stack-Large, 2.6 GB, once
+python celllapse/stack_pipeline.py --make_config      # writes stack_config_template.yaml
+```
+
+Fill in the fields the template marks `YOU MUST FILL THESE`: the path to your `.h5ad`, which
+layer holds raw counts and which holds log1p(CP10K), the `obs` column with the time point, the
+real time of each sequenced point, which points train the SDE (`anchor_days`), which are held
+out to score it (`validate_on`), and what to generate (`predict_days`, `predict_t`). Uneven
+spacing is handled: times are mapped onto [0, 1] proportionally, so D0/D3/D14/D21 becomes
+0 / 0.143 / 0.667 / 1.
+
+```bash
+python celllapse/stack_pipeline.py --config stack_config_template.yaml
+```
+
+The five stages are `encode, train, sde, validate, predict`, and `--only` runs a subset.
+Validation scores every SDE checkpoint on the held-out points and picks one; held-out Pearson
+at or above `pass_threshold` (0.80) is usable, below `warn_threshold` (0.60) is not. Outputs
+land in `<output_dir>/results/`: `predicted.h5ad` with generated cells at each requested time,
+`gene_means_by_time.csv`, `measured_means.csv`, and `per_gene_heldout_error.csv`. A time point
+listed as an anchor is a training target, and the log labels it as one rather than as a
+prediction.
+
+Training is one GPU run per course. Two anchors are the minimum; the frozen encoder is the
+part that carries across systems, and nothing else is reused.
+
+---
+
 ## Data
 
 Every dataset is public; accessions are in the Data availability statement of the paper. No
@@ -197,7 +235,7 @@ primary data are redistributed here.
 
 ## Notes
 
-- `run_figure.py` and `fetch_weights.py` are the only files written for this release. The
+- `run_figure.py`, `fetch_weights.py` and `fetch_base.py` are the only files written for this release. The
   figure scripts carry the absolute paths of the machine they were run on, and are published
   unedited as the record of how each figure was made; the launcher redirects those paths into
   the checkout.
