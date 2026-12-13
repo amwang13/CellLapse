@@ -32,13 +32,14 @@ At least **500 cells per time point** is comfortable. Below that the pipeline st
 subsamples with replacement and says so.
 
 **Hardware.** A GPU is used if `torch.cuda.is_available()` and everything falls back to CPU
-if not, so no GPU is required to finish a run. Plan the time from the encoder, which is the
-fixed cost. Measured here on CPU: 600 cells x 1,500 genes took 10.5 min on eight cores of a
-Xeon Gold 6240 at the default `encode_batch_size: 1`, which is **1.05 s per cell**. The
-default 2,000 cells at each of four time points is 8,000 cells, so budget **two to three
-hours of encoding on CPU** before training even starts, and raise `encode_batch_size` if you
-have the memory for it. Training follows, at `adapter_steps` plus `sde_steps`, and every SDE
-checkpoint is scored on the held-out points.
+if not, so no GPU is required to finish a run. The encoder's cost is mostly fixed, not per
+cell: `extract_embeddings` reloads the 2.5 GB Stack-Large checkpoint on every call, and that
+read dominates. Measured on eight cores of a Xeon Gold 6240 at the default
+`encode_batch_size: 1`: 2,000 cells x 16,827 genes took **0.3 min** with the checkpoint
+already in the page cache, while an earlier first-ever run on the same machine took 10.5 min
+because the checkpoint was being read cold over a network filesystem. Budget that first read,
+not a per-cell rate. Training follows, at `adapter_steps` plus `sde_steps`, and every SDE
+checkpoint is scored on the held-out points; those are the long stages on CPU.
 
 **Disk.** 2.6 GB for the base encoder, plus the cache the pipeline writes: one float32 array of
 cells x 1,600 and one of cells x genes. For 8,000 cells and 5,000 genes that is about 210 MB.

@@ -378,7 +378,12 @@ def main():
         else:
             times = {v: float(i) for i, v in enumerate(order)}
             note = "the labels carry no single number, so time_points are placeholders -- REPLACE THEM"
-        tp = "\n".join(f"  {v}: {times[v]:g}" for v in order)
+        # Labels are quoted because the pipeline matches them against
+        # obs[time_column].astype(str); an unquoted 3 is read by YAML as the
+        # integer 3 and never matches the string '3'.
+        def q(v):
+            return "'" + str(v).replace("'", "''") + "'"
+        tp = "\n".join(f"  {q(v)}: {times[v]:g}" for v in order)
         anchors = [order[0], order[-1]]
         held = [v for v in order if v not in anchors]
         here = os.path.dirname(os.path.abspath(__file__))
@@ -389,9 +394,9 @@ lognorm_layer: {lognorm_pick}
 time_column: {col_name}
 time_points:
 {tp}
-anchor_days: [{', '.join(map(str, anchors))}]
-validate_on: [{', '.join(map(str, held))}]
-predict_days: [{', '.join(map(str, held))}]
+anchor_days: [{', '.join(q(x) for x in anchors)}]
+validate_on: [{', '.join(q(x) for x in held)}]
+predict_days: [{', '.join(q(x) for x in held)}]
 predict_t: [0, 0.25, 0.5, 0.75, 1.0]
 output_dir: ./run_mydata
 stack_ckpt: ./Stack-Large/bc_large.ckpt
