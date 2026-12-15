@@ -300,3 +300,10 @@ primary data are redistributed here.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+## Acknowledgements
+
+Parts of the code and documentation in this repository were written with Claude Code
+(Anthropic).
