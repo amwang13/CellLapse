@@ -49,15 +49,23 @@ License: MIT
 ```bash
 git clone https://github.com/amwang13/CellLapse.git
 cd CellLapse
-python3.10 -m venv .venv && . .venv/bin/activate     # or: conda create -n celllapse python=3.10
+python3.10 -m venv .venv && . .venv/bin/activate     # any Python 3.10; or: conda create -n celllapse python=3.10
 pip install -r requirements.txt
 
 cd figures/scripts
 python run_figure.py fig1_overview.py
 ```
 
-Everything a run needs is already in the checkout. A rerun writes its own copies beside the inputs
-it read; the published PDFs in `figures/rendered/` are never overwritten.
+That takes a few minutes and writes PNG, PDF and SVG to
+
+```
+cluster_mirror/BarbaraCell/HANDOFF_20261126/FIGURES/fig1_overview.png
+```
+
+The script prints no path of its own. The last line it prints is its layout audit; `LAYOUT_AUDIT
+PASS` means no label collided and the font it asked for was found. Everything a run needs is
+already in the checkout, each script writes beside the inputs it read, and the published PDFs in
+`figures/rendered/` are never overwritten.
 
 ### 2. Check a number without running anything
 
@@ -85,7 +93,8 @@ pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu   # or
 pip install -r requirements-train.txt
 
 python fetch_base.py                              # the frozen Stack-Large encoder, 2.6 GB, once
-python check_my_data.py mydata.h5ad               # checks your object, prints a filled-in config
+python check_my_data.py mydata.h5ad --time_column day --write_config my_config.yaml
+# open my_config.yaml and fill in the fields it marks
 python celllapse/stack_pipeline.py --config my_config.yaml
 ```
 
@@ -99,7 +108,10 @@ nothing:
 - mouse symbols match human ones once both sides are uppercased, so a mouse object trains to
   completion on a human-trained encoder and the embeddings are meaningless.
 
-Add one line the config template does not carry: `ziln_dir: ./celllapse`.
+`--write_config` fills in your layers, time column and times, and the config it writes already
+carries `ziln_dir`. If you instead start from the bare template
+(`python celllapse/stack_pipeline.py --make_config`), add that one line yourself:
+`ziln_dir: ./celllapse`. Without it the run stops with `ziln_calib_model.py not found`.
 
 The five stages are `encode, train, sde, validate, predict`; `--only` runs a subset. Validation
 scores every checkpoint on the time points you held out and picks one. **Read that number before you

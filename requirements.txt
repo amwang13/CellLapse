@@ -3,7 +3,7 @@
 #
 #   python -m venv .venv && . .venv/bin/activate     # or: conda create -n celllapse python=3.10
 #   pip install -r requirements.txt
-#   cd figures/scripts && python run_figure.py fig2_parts.py
+#   cd figures/scripts && python run_figure.py fig1_overview.py
 #
 # Training or generating needs more; see requirements-train.txt.
 
