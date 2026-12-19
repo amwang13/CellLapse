@@ -126,6 +126,11 @@ becomes 0 / 0.143 / 0.667 / 1.
 
 ## How it works
 
+**[docs/method.md](docs/method.md) is the full account**: why a straight line between two
+sequenced days is the wrong prior, every equation the code implements, the two training losses,
+the numerical clamps, what each component is worth when you remove it, and the file and symbol
+each piece lives in. The short version:
+
 CellLapse puts a small generative head on the frozen
 [Stack-Large](https://huggingface.co/arcinstitute/Stack-Large) encoder:
 
@@ -163,6 +168,7 @@ Two terms used throughout:
 | `figures/RESULTS/` | Per-fold score tables and cell sets the figure scripts read. |
 | `cluster_mirror/` | The 106 intermediate files the figures read, under the paths the scripts name. |
 | `results/` | The supplementary tables. See `results/README.md`. |
+| `docs/method.md` | The principle, the equations, the losses and the ablations. |
 | `docs/own_data.md` | Step-by-step walkthrough for running the pipeline on a new time course. |
 | `check_my_data.py` | Checks an `.h5ad` against what the pipeline needs and writes a filled-in config. |
 | `fetch_base.py` | Downloads the frozen Stack-Large base encoder, 2.6 GB. |
