@@ -190,7 +190,7 @@ Five stages run in order, and `--only` runs a subset, for example
 | `train` | Trains the adapter and the ZILN decoder on anchor cells only. | `runs/adapter_decoder.pt` |
 | `sde` | Trains the latent SDE by Sinkhorn transport between anchor pairs. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
 | `validate` | Scores every SDE checkpoint on the held-out points and picks one. | `runs/chosen.json`, `results/per_gene_heldout_error.csv` |
-| `predict` | Generates cells at each requested time from the chosen checkpoint. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv` |
+| `predict` | Generates the mean profile of each cell at each requested time from the chosen checkpoint. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv` |
 
 The encode stage checks your two layers and warns rather than guesses: it reports the
 fraction of non-integer values in `counts_layer`, and the maximum of `lognorm_layer`, and says
@@ -250,10 +250,20 @@ curve.
 
 ## 7. What you get
 
-`results/predicted.h5ad` holds generated cells, `obs["t"]` giving the time each was generated
-at, `var` the gene set the run used. Values are the analytic ZILN mean, clamped at 200 counts
-per gene. `uns["stack_pipeline"]` records the time mapping, the anchors, the held-out points,
-the seed and which SDE checkpoint produced them.
+`results/predicted.h5ad` holds one mean profile per generated cell, `obs["t"]` giving the time
+each was generated at, `var` the gene set the run used. Values are the analytic ZILN mean,
+clamped at 200 counts per gene. Use it for a gene's average over time. It has no zeros, so do
+not cluster it or count detected genes in it. `uns["stack_pipeline"]` records the time mapping,
+the anchors, the held-out points, the seed and which SDE checkpoint produced them.
+
+For cells to analyse as a sequenced sample, run `python celllapse/generate_cells.py --config
+<your config>` after the pipeline has finished. It reuses the cache, the trained adapter and
+decoder and the checkpoint the validate stage chose, draws one zero-inflated log-normal profile
+per cell, and writes `results/generated_cells.h5ad`: integer counts in `X` (each draw rounded to
+the nearest integer), the unrounded draws in `layers["draw"]`, and `obs["role"]` set to
+`anchor`, `held_out` or `prediction`. For every requested time that was also sequenced it
+prints the median total count and the median number of detected genes per cell next to the
+measured values, and the mean per-gene difference in detection fraction.
 
 In the run log every requested time is labelled: a time that coincides with an anchor is
 flagged `ANCHOR - a training target, not a prediction`, a held-out point is flagged

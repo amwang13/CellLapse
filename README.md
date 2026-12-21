@@ -21,7 +21,7 @@ License: MIT
 | --- | --- |
 | **You give it** | An `.h5ad` with raw counts and a column saying when each cell was collected. Two sequenced time points is the minimum. |
 | **You do not give it** | Cell-type labels, lineage labels, marker genes. None are used, so the cell composition of a generated day is an **output**, not something you put in. |
-| **You get back** | `predicted.h5ad`: generated cells for each time you asked for, as counts over the full output gene set, plus per-gene tables and a held-out check with a pass/fail number. |
+| **You get back** | `generated_cells.h5ad`: generated cells for each time you asked for, as counts with zeros over the full output gene set. Also `predicted.h5ad` (mean expression per gene and time), per-gene tables and a held-out check with a pass/fail number. |
 | **It costs** | One GPU training run per time course. Generating days afterwards is cheap. Redrawing the paper's figures needs no GPU and no download. |
 
 ### What it is good for
@@ -118,6 +118,19 @@ scores every checkpoint on the time points you held out and picks one. **Read th
 use anything**: held-out Pearson at or above `0.80` is usable, below `0.60` is not. Outputs land in
 `<output_dir>/results/`: `predicted.h5ad`, `gene_means_by_time.csv`, `measured_means.csv`,
 `per_gene_heldout_error.csv`.
+
+`predicted.h5ad` holds the decoder's mean profile for every cell and is for average curves: a mean
+is positive for every gene in every cell. For the cells themselves, as counts with zeros, run one
+more command on the finished run:
+
+```bash
+python celllapse/generate_cells.py --config stack_config_template.yaml
+```
+
+It draws one profile per cell with the sampler behind the paper's single-cell results and writes
+`results/generated_cells.h5ad`: integer counts in `X`, the draws before rounding in
+`layers["draw"]`, and `obs["role"]` marking each cell as `anchor`, `held_out` or `prediction`.
+Normalise, cluster and test it as you would a sequenced sample.
 
 Uneven spacing is handled — times are mapped onto [0, 1] proportionally, so D0 / D3 / D14 / D21
 becomes 0 / 0.143 / 0.667 / 1.
