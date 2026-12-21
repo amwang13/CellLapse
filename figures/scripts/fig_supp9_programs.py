@@ -40,14 +40,9 @@ for k, (ax, grp, title, col) in enumerate([(AX[0], PUB, "Comparisons with\npubli
     ax.set_yticklabels(SHORT if k == 0 else [])
     ax.set_xticks([-3, -1.5, 0, 1.5, 3]); ax.set_xticklabels(["-3", "-1.5", "0", "1.5", "3"])
     n = len(d); s = d[d.excludes_zero]; w = int((s.favours == "CellLapse").sum()); l = len(s) - w
-    ax.set_title(title, fontsize=9.5, pad=29, linespacing=1.25)
-    ax.text(0.5, 1.02, "%d of %d intervals exclude zero\n%d favor CellLapse, %d favor the comparator" % (len(s), n, w, l),
-            transform=ax.transAxes, ha="center", va="bottom", fontsize=9)
+    ax.set_title(title, fontsize=9.5, pad=8, linespacing=1.25)
 fig.text(0.6425, 0.205, "Comparator error minus CellLapse error", fontsize=9.5, ha="center", va="top")
-fig.text(0.275, 0.02, "Positive values indicate lower CellLapse error.\n"
-                      "Filled symbols, the 95% interval excludes zero; arrowheads, a value past the axis.",
-         fontsize=9, va="bottom", ha="left")
-panel(fig, "a", 0.008, 0.99); panel(fig, "b", 0.618, 0.99)
+panel(fig, "A", 0.008, 0.99); panel(fig, "B", 0.618, 0.99)
 out = "../REVISION_20261209/FIGURES/SuppFig9_developmental_programs"
 fig.canvas.draw(); print(check_text(fig))
 T.to_csv(out + "_source.csv", index=False)

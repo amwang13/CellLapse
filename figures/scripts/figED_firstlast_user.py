@@ -2,13 +2,15 @@
 # was frozen). Same values and rules as fig3_headtohead.py (RESULTS/interp_e0_table.csv, interp_confirm_table.csv); redrawn in the user style.
 import numpy as np, pandas as pd, matplotlib as mpl, matplotlib.pyplot as plt
 from userstyle import user_style, US, panel, check_text
-user_style(); R = "../RESULTS/"; MAIN = "Stack_R1_without_composition_component"; SQ = "Squidiff_nodir"
+user_style(); R = "../RESULTS/"; MAIN = "Stack_R1_without_composition_component"; SQ = "Squidiff_path_firstlast_nonoise"
 e = pd.read_csv(R + "interp_e0_table.csv", low_memory=False); e = e[e.design == "two ends only (E0)"].assign(code=lambda d: d.dataset.map({"vascular organoid": "vasc", "inner-ear organoid": "ie"}))
 c = pd.read_csv(R + "interp_confirm_table.csv", low_memory=False); c = c[c.design_code == "e0"].assign(code=lambda d: d.dataset_code)
-T = pd.concat([e, c], ignore_index=True); T = T[T.block.isin(["skill", "population"]) & (T.variant.isin(["native", "measured"]))]
+# 2026-12-20: Squidiff by the protocol of its authors' differentiation notebook (first-day cells, first-to-last direction), noise term off: sqdir_e0_table.py
+x = pd.read_csv(R + "interp_e0_sqdir_table.csv", low_memory=False).assign(code=lambda d: d.dataset.map({"vascular organoid": "vasc", "inner-ear organoid": "ie"}))
+T = pd.concat([e, c, x], ignore_index=True); T = T[T.block.isin(["skill", "population"]) & (T.variant.isin(["native", "measured"]))]
 T = T[~T.day.astype(str).str.contains("all|mean|days")]; T["value"] = pd.to_numeric(T.value, errors="coerce")
 CODES = [("vasc", "Vessel"), ("ie", "Inner ear"), ("epi", "Epicardioid"), ("mcc", "hESC-endo"), ("lung", "Lung"), ("adr", "Adrenal")]
-COMPS = [("OT_CFM", "all", "OT-CFM", "full output gene set", US["otcfm"]), ("scNODE", "scnode2000", "scNODE", "2,000 genes", US["scnode"]), (SQ, "sq500", "Squidiff*", "500 genes", US["squidiff"])]
+COMPS = [("OT_CFM", "all", "OT-CFM", "full output gene set", US["otcfm"]), ("scNODE", "scnode2000", "scNODE", "2,000 genes", US["scnode"]), (SQ, "sq500", "Squidiff", "500 genes", US["squidiff"])]
 METS = [("zero_frac_mae_trainthr", "Zero-fraction\nerror", "lower", "lin"), ("total_variance_ratio", "Variance ratio,\ngenerated/real", "one", "log"),
         ("gene_variance_pearson", "Per-gene variance,\ncorrelation", "higher", "lin"), ("energy_pc50", "Energy distance\nto measured", "lower", "lin"),
         ("composition_tv", "Proportions,\ndistance", "lower", "lin")]
@@ -27,6 +29,7 @@ x0 = L0
 for j, (cm, sp, cl, spl, col) in enumerate(COMPS):
     wj = unit * ncs[j]
     for i, (met, ml, better, scale) in enumerate(METS):
+        if cl == "Squidiff" and met == "composition_tv": continue   # Squidiff is not scored on composition (STAR Methods): one population per sampler call
         y1 = T0 - i * (rowh + gapy); ax = fig.add_axes([x0 / W, (y1 - rowh) / H, wj / W, rowh / H]); k = 0; xt = []
         for code, lab in CODES:
             a, b, f = val(code, MAIN, sp, met), val(code, cm, sp, met), ref(code, sp, met)
@@ -38,7 +41,7 @@ for j, (cm, sp, cl, spl, col) in enumerate(COMPS):
         if scale == "log": ax.set_yscale("log"); ax.axhline(1, color=US["ink"], lw=0.8, ls=":"); ax.set_yticks([0.1, 0.5, 1]); ax.yaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda y, _: f"{y:g}")); ax.yaxis.set_minor_formatter(mpl.ticker.NullFormatter())
         if met == "skill_vs_linear_interp": ax.axhline(0, color=US["ink"], lw=0.8, ls=":")
         ax.set_xlim(-0.6, k - 0.4); ax.set_xticks(range(k)); ax.margins(y=0.18)
-        if i == len(METS) - 1: ax.set_xticklabels(xt, rotation=45, ha="right", rotation_mode="anchor", fontsize=9)
+        if i == len(METS) - 1 or (cl == "Squidiff" and i == len(METS) - 2): ax.set_xticklabels(xt, rotation=45, ha="right", rotation_mode="anchor", fontsize=9)
         else: ax.set_xticklabels([])
         if j == 0: ax.set_ylabel(ml, fontsize=9.5)
         n = wins[(cl, met)]; ax.text(0.5, 1.03, f"{sum(n)} of {len(n)}", transform=ax.transAxes, fontsize=9, color=US["ink"], ha="center", va="bottom")

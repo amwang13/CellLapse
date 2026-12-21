@@ -9,7 +9,8 @@ import os, sys, pandas as pd, numpy as np, matplotlib as mpl
 mpl.use("Agg"); import matplotlib.pyplot as plt
 sys.path.insert(0, "/u/project/xyang123/amwang/project/BarbaraCell/HANDOFF_20261126/SCRIPTS")
 os.chdir("/u/project/xyang123/amwang/project/BarbaraCell/HANDOFF_20261126/SCRIPTS")
-from userstyle import user_style, US, CT, check_text
+from userstyle import user_style, US, CT, check_text, bar_dots
+import json, glob
 user_style()
 R = "/u/project/xyang123/amwang/project/BarbaraCell/HANDOFF_20261126/REVISION_20261208/RESULTS/"
 OUT = "/u/project/xyang123/amwang/project/BarbaraCell/HANDOFF_20261126/REVISION_20261209/FIGURES/SuppFig8_sampling_ablation"
@@ -37,8 +38,10 @@ D = pd.DataFrame(rows)
 D.to_csv(OUT + "_source.csv", index=False)
 print(D.to_string(index=False))
 
-W, H = 7.2, 3.6; fig = plt.figure(figsize=(W, H))
-AX = [fig.add_axes([0.205, 0.305, 0.305, 0.490]), fig.add_axes([0.625, 0.305, 0.345, 0.490])]
+W, H = 10.3, 3.6; fig = plt.figure(figsize=(W, H))
+K = 7.2 / W                      # panels a and b keep the physical geometry of the approved two-panel layout
+AX = [fig.add_axes([0.205 * K, 0.305, 0.305 * K, 0.490]), fig.add_axes([0.625 * K, 0.305, 0.345 * K, 0.490]),
+      fig.add_axes([0.762, 0.305, 0.213, 0.490])]
 OFF = {"blood vessel": 0.17, "inner ear": -0.17}
 for p, (met, title, sub, xlab, scale) in enumerate(PAN):
     ax = AX[p]
@@ -65,18 +68,55 @@ for p, (met, title, sub, xlab, scale) in enumerate(PAN):
     ax.tick_params(axis="y", length=0)
     for s in ("top", "right", "left"): ax.spines[s].set_visible(False)
     ax.set_xlabel(xlab, fontsize=9.5, labelpad=2)
-    fig.text(ax.get_position().x0, 0.955, title, fontsize=10.5, fontweight="bold", color=US["ink"], va="top", ha="left")
-    fig.text(ax.get_position().x0, 0.875, sub, fontsize=9, color=US["dgrey"], va="top", ha="left")
+    fig.text(ax.get_position().x0, 0.90, title, fontsize=10.5, fontweight="bold", color=US["ink"], va="top", ha="left")
 AX[0].set_xlim(-2.6, 4.0); AX[0].set_xticks([-2, -1, 0, 1, 2, 3, 4])
 AX[1].set_xlim(-24, 26); AX[1].set_xticks([-20, -10, 0, 10, 20])
+# ---- c  latent dimension: every point a withheld day, mean of three seeds; bar, the mean over days.
+# Read from interp_gen/scores_zdim/zdim_*.json (zdim_score.py, pre-registered in zdim/SPEC_zdim.md).
+# Nothing is recomputed here. The band is the spread between three seeds at 60 dimensions.
+ZR = []
+for zf in sorted(glob.glob("/u/project/xyang123/amwang/project/BarbaraCell/interp_gen/scores_zdim/zdim_*.json")):
+    for zr in json.load(open(zf))["rows"]:
+        if zr["method"] in ("z30", "z60", "z120"):
+            ZR.append({"ds": zr["ds"], "hold": zr["hold"], "z": int(zr["method"][1:]), "w1": zr["w1_pc50"]})
+ZD = pd.DataFrame(ZR)
+ZP = ZD.groupby(["ds", "hold", "z"]).w1.agg(["mean", "std"]).reset_index()
+ZTOL = ZP[ZP.z == 60].groupby("ds")["std"].mean().to_dict()
+ZW = ZP.pivot_table(index=["ds", "hold"], columns="z", values="mean")
+axc = AX[2]; ZSYS = [("vasc", "Blood vessel", US["model"]), ("ie", "Inner ear", CT["Mural"])]
+zx, zlab, zsrc = [], [], []
+for si, (zds, zdslab, zcol) in enumerate(ZSYS):
+    b0 = si * 2.9
+    axc.add_patch(plt.Rectangle((b0 - 0.72, -ZTOL[zds]), 2.44, 2 * ZTOL[zds], color=US["grid"], zorder=0))
+    zsub = ZW.loc[zds]
+    for zi, zz in enumerate((30, 120)):
+        dd = (zsub[zz] - zsub[60]).values
+        bar_dots(axc, b0 + zi, dd, zcol, width=0.62, jitter=0.15, seed=10 + si * 2 + zi, dot=3.0, err=False)
+        if zds == "ie":   # inner ear is drawn with squares in panels a and b and in the shared key
+            _ms = mpl.markers.MarkerStyle("s"); axc.collections[-1].set_paths([_ms.get_path().transformed(_ms.get_transform())])
+        zx.append(b0 + zi); zlab.append(str(zz))
+        for hh, vv in zip(zsub.index, dd):
+            zsrc.append({"course": zdslab, "withheld_day": int(hh), "latent_dimension": zz,
+                         "delta_w1_pc50_vs_60": round(float(vv), 4), "seed_sd_at_60": round(ZTOL[zds], 4)})
+pd.DataFrame(zsrc).to_csv(OUT + "_panelc_source.csv", index=False)
+axc.axhline(0, color=US["ink"], lw=1.0, zorder=2)
+axc.set_xticks(zx); axc.set_xticklabels(zlab, fontsize=9.5); axc.set_xlim(-0.95, 4.85)
+zy0, zy1 = axc.get_ylim(); axc.set_ylim(zy0, zy1 + 0.16 * (zy1 - zy0))
+axc.set_xlabel("Latent dimension", fontsize=9.5, labelpad=2)
+axc.set_ylabel("Distance minus 60 dimensions", fontsize=9.5, labelpad=2)
+for sp_ in ("top", "right"): axc.spines[sp_].set_visible(False)
+for si, (zds, zdslab, zcol) in enumerate(ZSYS):
+    axc.text(si * 2.9 + 0.5, 1.02, zdslab, transform=axc.get_xaxis_transform(), ha="center", va="bottom",
+             fontsize=8.5, color=zcol)
+fig.text(axc.get_position().x0, 0.90, "Latent dimension", fontsize=10.5, fontweight="bold", color=US["ink"], va="top", ha="left")
+
 from matplotlib.lines import Line2D
 fig.legend(handles=[Line2D([], [], marker=mk, ls="", mfc=col, mec=col, ms=6.5, label=lab) for _, lab, col, mk in SYS],
-           loc="lower center", bbox_to_anchor=(0.6, 0.055), ncol=2, frameon=False, handletextpad=0.4, columnspacing=1.4,
+           loc="lower center", bbox_to_anchor=(0.6 * K, 0.055), ncol=2, frameon=False, handletextpad=0.4, columnspacing=1.4,
            fontsize=9.5)
-fig.text(0.5, 0.012, "Filled symbols, the paired 95% interval excludes zero. The inner ear course was not run in the two three-day designs.",
-         ha="center", va="bottom", fontsize=9, color=US["dgrey"])
-fig.text(0.012, 0.962, "a", fontsize=16, fontweight="bold", va="top", ha="left", color=US["ink"])
-fig.text(0.545, 0.962, "b", fontsize=16, fontweight="bold", va="top", ha="left", color=US["ink"])
+fig.text(0.012 * K, 0.962, "A", fontsize=16, fontweight="bold", va="top", ha="left", color=US["ink"])
+fig.text(0.545 * K, 0.962, "B", fontsize=16, fontweight="bold", va="top", ha="left", color=US["ink"])
+fig.text(0.705, 0.962, "C", fontsize=16, fontweight="bold", va="top", ha="left", color=US["ink"])
 fig.canvas.draw(); print(check_text(fig))
 for e in ("png", "pdf", "svg"):
     with mpl.rc_context({"svg.fonttype": "none"}): fig.savefig(OUT + "." + e, dpi=300)

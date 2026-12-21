@@ -22,8 +22,9 @@ cells landed.
 
 Three properties follow from how it is built, and they are the reason the output is usable:
 
-- **The output is counts, with zeros.** The decoder is a distribution over integers per gene,
-  not a dense expression value, so the generated day goes into the same tools as a real one.
+- **The output looks like a sequenced sample.** The decoder is a zero-inflated distribution on the count scale per
+  gene, not a dense expression value, so a generated day behaves like a real one in the analyses
+  you would run on it, and goes into the same tools without a conversion step.
 - **No cell-type labels anywhere.** Nothing in the loss knows about clusters, so the
   composition of a generated day is a consequence of the flow, not an input.
 - **Each generated cell comes from one measured cell.** Generation starts from a real cell of

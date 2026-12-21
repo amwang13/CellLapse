@@ -2,8 +2,8 @@
 
 **You sequenced a few days of a differentiation time course. CellLapse writes the days you did not sequence.**
 
-It returns whole-transcriptome single cells **as integer counts, with zeros**, so the generated days
-go straight into the tools you already use: clustering, marker detection, differential expression.
+It returns whole-transcriptome single cells that look like sequenced cells, so a generated day goes
+straight into the tools you already use: clustering, marker detection, differential expression.
 
 <p align="center">
   <img src="figures/rendered/Figure1.png" alt="Days 0, 6 and 21 are sequenced; CellLapse generates the days in between, as counts, for the full output gene set" width="760">
@@ -136,7 +136,7 @@ CellLapse puts a small generative head on the frozen
 
 1. an **adapter** projects the 1,600-dimensional cell embedding to 60 dimensions;
 2. a **latent neural SDE** carries cells from one sequenced day to the next;
-3. a **zero-inflated log-normal decoder** samples one integer count profile per cell.
+3. a **zero-inflated log-normal decoder** samples one profile per cell on the scale of counts, with exact zeros.
 
 The adapter and the SDE together hold about 1.2 million trainable parameters. The encoder
 (217 million) is used as released and never trained.
