@@ -406,8 +406,9 @@ def stage_encode(cfg, P, lf):
     Cf = grab("counts_layer")[keep]
     Cf = Cf.toarray() if hasattr(Cf, "toarray") else np.asarray(Cf)
     Cf = np.asarray(Cf, dtype=np.float32)
-    if Cf.shape[1] != len(genes):
-        Cf = Cf[:, gi]
+    # `genes` is sorted by name and this matrix is in the object's own column order, so it
+    # is reindexed whether or not the two widths agree.
+    Cf = Cf[:, gi]
     det = (Cf > 0).mean(0)
     n0 = len(genes)
     sel = np.ones(n0, dtype=bool)
@@ -455,8 +456,7 @@ def stage_encode(cfg, P, lf):
     C = grab("counts_layer")[keep]
     C = C.toarray() if hasattr(C, "toarray") else np.asarray(C)
     C = np.asarray(C, dtype=np.float32)
-    if C.shape[1] != len(genes):
-        C = C[:, gi]
+    C = C[:, gi]
     assert C.shape[1] == len(genes), (C.shape, len(genes))
     np.save(P["emb"], emb)
     np.save(P["counts"], C)
