@@ -57,12 +57,7 @@ def main():
         st = sp._start_anchor(cfg, t)
         if st not in start_idx: start_idx[st] = sp._start_cells(cfg, tp, st, n)   # the same measured cells whatever the seed, as in the paper
         idx = start_idx[st]
-        with th.no_grad():                                                   # seeds as in the paper's scorer: 1000 + seed before the integration, 7000 + seed before decoding
-            z0 = adapter(th.from_numpy(emb[idx]).to(dev))
-            th.manual_seed(1000 + seed); np.random.seed(1000 + seed)
-            z = sp.integrate(sde, z0, cfg["_t"][st], t, cfg["sde_int_steps"])
-            th.manual_seed(7000 + seed)
-            x = np.vstack([sp.ziln_sample(decoder, z[i:i + 1000]).cpu().numpy() for i in range(0, len(idx), 1000)]).astype(np.float32)
+        x = sp._generate_draws(cfg, adapter, decoder, sde, emb[idx], cfg["_t"][st], t, seed, dev)   # seeds as in the paper's scorer; the validate stage calls the same function
         lbl = want[t] or next((d for d, v in cfg["_t"].items() if abs(v - t) < 1e-6), None)
         role = "prediction" if lbl is None or (tp == lbl).sum() == 0 else ("anchor" if lbl in cfg["anchor_days"] else "held_out")
         line = (f"  time {t * cfg['_tmax']:g}  {role:10s} from {st}: {x.shape[0]} cells | per cell: median total {np.median(x.sum(1)):.0f}, "

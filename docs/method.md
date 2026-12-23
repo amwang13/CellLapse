@@ -227,6 +227,7 @@ encoder, adapter and decoder. It is an internal reference, not a published metho
 | Sampling, analytic mean | `celllapse/paper/stack_pipeline.py`, `ziln_sample`, `ziln_mean` |
 | Stage 1 | `celllapse/paper/stack_pipeline.py`, `stage_train` |
 | Stage 2 | `celllapse/stack_pipeline.py`, `stage_sde` (the engine's loop restricted to adjacent days, as `celllapse/paper/interp_train_r1.py` does) |
-| Checkpoint | `celllapse/stack_pipeline.py`, `_final_ckpt` (last step); held-out check in `stage_validate` |
+| Checkpoint | `celllapse/stack_pipeline.py`, `_final_ckpt` (last step) |
+| Held-out check | `celllapse/stack_pipeline.py`, `stage_validate`; the distance in `celllapse/heldout_scoring.py`; Waddington-OT in `celllapse/wot_reference.py` |
 | Generation | `celllapse/generate_cells.py`; start-day rule in `celllapse/stack_pipeline.py`, `_start_anchor` |
 | Encoding | `celllapse/stack_pipeline.py`, `_encode_modeC` |

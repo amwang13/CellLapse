@@ -23,8 +23,11 @@ THIS FILE RUNS THE RECIPE OF THE PAPER. Every default below is the setting the p
               shares an encoder context with another interior time point.
     train     adapter + decoder, 40,000 steps.
     sde       40,000 steps, on pairs of ADJACENT training time points only.
-    validate  the checkpoint at the last step is used. Held-out time points are scored with it and
-              are never used to choose anything.
+    validate  the checkpoint at the last step is used. The cells generated for each held-out time
+              point are scored as in the paper (Wasserstein-1 distance to the measured cells in 50
+              principal components fitted on the training time points), beside the published
+              reference Waddington-OT, a no-change control and the measured floor. Nothing is
+              chosen on these scores.
     predict   each requested time is generated from the measured cells of the nearest PRECEDING
               training time point (up to 6,000 cells).
 
@@ -141,10 +144,6 @@ sde_int_steps: 80           # Euler-Maruyama steps per integration
 lr: 0.001
 seed: 42                    # the paper trains seeds 42, 43 and 44 and reports all three
 n_cells_predict: 6000       # start cells per generated time (all cells of the start day if fewer)
-score_all_checkpoints: false   # true: also print the held-out score of every saved checkpoint (never used to select)
-
-pass_threshold: 0.80        # held-out Pearson at or above this: usable
-warn_threshold: 0.60        # between: trends only. below: do not use
 """
 
 
@@ -228,14 +227,18 @@ def load_config(path):
     if cfg.get("lognorm_layer") not in (None, ""):
         print("NOTE: lognorm_layer is no longer used. The encoder is given the raw counts of "
               "counts_layer, as in the paper; it applies log1p itself.", flush=True)
+    old = [k for k in ("pass_threshold", "warn_threshold", "score_all_checkpoints") if k in cfg]
+    if old:
+        print(f"NOTE: {', '.join(old)} no longer used. Held-out time points are scored by the "
+              f"Wasserstein-1 distance of the paper, against Waddington-OT; there is no "
+              f"correlation threshold.", flush=True)
     for k, v in [("cells_per_timepoint", 0), ("adapter_steps", 40000),
                  ("sde_steps", 40000), ("sde_save_every", 2000),
                  ("adapter_batch", 256), ("sde_batch", 128), ("sde_int_steps", 80),
                  ("lr", 1e-3), ("seed", 42), ("encode_batch_size", 1),
-                 ("n_cells_predict", 6000), ("pass_threshold", 0.80),
-                 ("score_all_checkpoints", False), ("predict_times", []),
+                 ("n_cells_predict", 6000), ("predict_times", []),
                  ("min_frac_cells_expressed", 0.01), ("max_genes", 0),
-                 ("warn_threshold", 0.60), ("predict_days", []),
+                 ("predict_days", []),
                  ("predict_t", [])]:
         cfg.setdefault(k, v)
     if not (cfg["predict_days"] or cfg["predict_times"] or cfg["predict_t"]):
@@ -615,208 +618,185 @@ def _requested_times(cfg):
     return want
 
 
+def _generate_draws(cfg, adapter, decoder, sde, emb_start, t_from, t_to, seed, dev):
+    """Cells generated at model time t_to from the embeddings of measured start cells, as in the
+    paper's scorer: adapter -> stochastic differential equation (torch seed 1000 + seed) -> one
+    zero-inflated log-normal draw per cell (torch seed 7000 + seed, batches of 1,000), not
+    rounded. generate_cells.py and the validate stage both call this."""
+    with th.no_grad():
+        z0 = adapter(th.from_numpy(emb_start).to(dev))
+        th.manual_seed(1000 + seed); np.random.seed(1000 + seed)
+        z = integrate(sde, z0, t_from, t_to, cfg["sde_int_steps"])
+        th.manual_seed(7000 + seed)
+        return np.vstack([ziln_sample(decoder, z[i:i + 1000]).cpu().numpy()
+                          for i in range(0, len(z), 1000)]).astype(np.float32)
+
+
 # ------------------------------------------------------------------ validate
+ROW_MODEL = "CellLapse"
+ROW_WOT = "Waddington-OT"
+ROW_START = "start time point, measured cells unchanged"
+ROW_FLOOR = "measured, other half"
+
+
 def stage_validate(cfg, P, lf):
-    from scipy.stats import pearsonr
-    log("\n=== VALIDATE (held-out time points, scored at the last checkpoint) ===", lf)
+    """Score every held-out time point as the paper does.
+
+    The cells generated for a held-out time point are compared with the cells measured on it
+    by the Wasserstein-1 distance in 50 principal components fitted on the training time
+    points (heldout_scoring.py reproduces the paper's scorer, random streams included). Three
+    more populations are scored the same way: the published reference, Waddington-OT, run with
+    the official package on the two flanking training time points (wot_reference.py); the
+    measured cells of the start time point left unchanged; and the other half of the measured
+    cells of the held-out time point, which is the floor. Nothing is selected on these scores."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import heldout_scoring as hs
+    import wot_reference as wr
+    import scipy.sparse as sps
+    log("\n=== VALIDATE (held-out time points, scored as in the paper) ===", lf)
     final = _final_ckpt(cfg, P)
-    cks = [c for c in _sde_ckpts(P) if c != final] + [final] if cfg["score_all_checkpoints"] else [final]
+    base = {"sde_ckpt": final,
+            "selection": "none: the checkpoint at the last step is used, as in the paper; "
+                         "held-out time points are scored and never used to select"}
     if not cfg["validate_on"]:
-        log("  validate_on is empty -- NOTHING IS VALIDATED. Every sequenced day is an "
-            "anchor, so there is no held-out evidence that the generated profiles are "
-            "right. Treat them as untested hypotheses, not predictions.", lf)
-        json.dump({"validated": False, "sde_ckpt": cks[-1],
-                   "selection": "none: the checkpoint at the last step is used, as in the paper"},
-                  open(P["chosen"], "w"), indent=1)
-        return cks[-1]
-    dev = _dev()
+        log("  validate_on is empty -- NOTHING IS VALIDATED. Every sequenced time point is a "
+            "training time point, so there is no held-out evidence that the generated cells "
+            "are right. Treat them as untested hypotheses, not predictions.", lf)
+        json.dump({"validated": False, **base}, open(P["chosen"], "w"), indent=1)
+        return final
+    dev = th.device("cpu")       # as the paper's scorer and generate_cells.py: the same seed gives the same cells
     emb, C, tp, info = _load_cache(P)
     adapter, decoder, _ = _load_adapter(cfg, P, dev)
-    # Each held-out time point is generated from the measured cells of the nearest preceding
-    # training time point, as in the paper.
-    src = {d: _start_anchor(cfg, cfg["_t"][d]) for d in cfg["validate_on"]}
-    ea_of = {s_: emb[_start_cells(cfg, tp, s_, cfg["n_cells_predict"])] for s_ in sorted(set(src.values()))}
-    for d in cfg["validate_on"]:
-        log(f"  {d} is generated from {src[d]} ({len(ea_of[src[d]])} cells)", lf)
-    # A correlation over every gene is inflated by the many genes that barely move:
-    # they agree trivially. The honest headline is the correlation restricted to genes
-    # that actually change across the measured time points, so both are reported.
-    meas_mat = np.vstack([C[tp == d].mean(0) for d in cfg["_order"] if (tp == d).sum() > 0])
-    span = np.log1p(meas_mat).max(0) - np.log1p(meas_mat).min(0)
-    dyn = span >= max(0.25, float(np.percentile(span, 90)) * 0.1)
-    log(f"  scoring on {int(dyn.sum())} dynamic genes of {len(dyn)} "
-        f"(log1p range >= {max(0.25, float(np.percentile(span,90))*0.1):.2f}); "
-        f"the all-gene number is reported alongside but is inflated by flat genes", lf)
-    if len(dyn) < 3:
-        raise SystemExit("ERROR: fewer than 3 output genes; nothing can be scored.")
-    if dyn.sum() < 3:
-        log("  WARNING: fewer than 3 genes change across the time points; scoring on all genes.", lf)
-        dyn = np.ones(len(dyn), dtype=bool)
-    if dyn.sum() < 50:
-        log("  WARNING: fewer than 50 dynamic genes -- almost nothing changes across your "
-            "time points. Check that the time labels are right.", lf)
+    sde = _load_sde(final, dev)
+    seed = int(cfg["seed"])
+    anchors, held = list(cfg["anchor_days"]), list(cfg["validate_on"])
+    perm = hs.fixed_permutation(tp, cfg["_order"])
 
-    # The comparator the model has to beat. For each held-out time, interpolate linearly
-    # in time between the two anchors that bracket it: no model, no training, no features.
-    # A held-out day sitting between two anchors on a smooth trajectory is close to the
-    # midpoint of its neighbours, so this is a strong comparator, and an overall
-    # correlation of 0.98 can mean nothing without it. On our own acceptance run the model
-    # won on the all-gene correlation (0.985 vs 0.978) and LOST on per-gene accuracy
-    # (median relative error 0.300 vs 0.267; 18% of genes worse than their own dynamic
-    # range versus 0%), beating the comparator on only 39% of genes.
-    anchor_t = sorted((cfg["_t"][d], d) for d in cfg["anchor_days"])
-    base_means, base_relerr = {}, {}
-    for d in cfg["validate_on"]:
-        if (tp == d).sum() == 0:
+    # Principal components and highly variable genes come from the training time points only.
+    fit_idx = np.concatenate([perm[d][:hs.N_FIT] for d in anchors])
+    train_idx = np.where(np.isin(tp, anchors))[0]
+    assert not (set(tp[fit_idx]) | set(tp[train_idx])) & set(held), "a held-out cell entered a fit"
+    try:
+        basis = hs.Basis(hs.scoring_space(C[fit_idx]))
+    except ValueError as exc:
+        log(f"  {exc} -- NOTHING IS VALIDATED.", lf)
+        json.dump({"validated": False, **base, "status": f"not scored: {exc}"}, open(P["chosen"], "w"), indent=1)
+        return final
+    log(f"  metric: Wasserstein-1 distance to the measured cells of the held-out time point, in "
+        f"{basis.n_pc} principal components fitted on {len(fit_idx):,} cells of the training "
+        f"time points ({', '.join(anchors)}); log(1 + counts per 10,000) over the "
+        f"{C.shape[1]:,} output genes. Lower is closer.", lf)
+    if basis.n_pc < hs.N_PC:
+        log(f"  NOTE: only {basis.n_pc} principal components are available (the paper uses "
+            f"{hs.N_PC}); distances are not comparable with the paper's.", lf)
+    have_wot, why_not = wr.available()
+    if not have_wot:
+        log(f"  NOTE: the published reference (Waddington-OT) is not computed: {why_not}", lf)
+    hvg = hvg_note = None
+    wot_done = []
+    per, n_scored = {}, 0
+    for d in held:
+        hp, td = perm[d], cfg["_t"][d]
+        lo = _start_anchor(cfg, td)
+        hi = min((x for x in anchors if cfg["_t"][x] > td), key=lambda x: cfg["_t"][x])
+        w = float((td - cfg["_t"][lo]) / (cfg["_t"][hi] - cfg["_t"][lo]))
+        nA = len(hp) // 2
+        rec = {"flanking_training_time_points": [lo, hi], "fraction_of_interval": w,
+               "n_measured_cells": int(len(hp))}
+        per[d] = rec
+        if nA < hs.MIN_SIDE:
+            rec["status"] = (f"not scored: {len(hp)} measured cells; at least {2 * hs.MIN_SIDE} "
+                             f"are needed to split the time point in two halves")
+            log(f"\n  {d}: {rec['status']}", lf)
             continue
-        td = cfg["_t"][d]
-        lo_ = max([x for x in anchor_t if x[0] <= td], default=anchor_t[0])
-        hi_ = min([x for x in anchor_t if x[0] >= td], default=anchor_t[-1])
-        if hi_[0] == lo_[0]:
-            w = 0.0
+        start = _start_cells(cfg, tp, lo, cfg["n_cells_predict"])
+        # every population size is known before anything is computed
+        n_side = hs.n_per_side(nA, [len(hp) - nA, len(start), int((tp == lo).sum())])
+        if n_side < hs.MIN_SIDE:
+            rec["status"] = (f"not scored: {len(start)} start cells from {lo}; at least "
+                             f"{hs.MIN_SIDE} cells per population are needed")
+            log(f"\n  {d}: {rec['status']}", lf)
+            continue
+        gen = _generate_draws(cfg, adapter, decoder, sde, emb[start], cfg["_t"][lo], td, seed, dev)
+        Ph = hs.project_counts(basis, C[hp])
+        clouds = {ROW_MODEL: (hs.project_counts(basis, gen), f"{hs.TAG_MODEL}|{seed}")}
+        rec["n_generated_cells"] = int(len(gen)); del gen
+        if have_wot:
+            try:
+                if hvg is None and C.shape[1] <= wr.N_HVG:
+                    hvg, hvg_note = np.arange(C.shape[1]), f"all {C.shape[1]} output genes (no more than {wr.N_HVG})"
+                if hvg is None:
+                    S_train = sps.vstack([sps.csr_matrix(hs.scoring_space(C[train_idx[i:i + 2000]]))
+                                          for i in range(0, len(train_idx), 2000)]).tocsr()
+                    hvg, hvg_note = wr.training_hvg(S_train); del S_train
+                Yw, winfo = wr.waddington_ot_cells(
+                    hs.scoring_space(C[tp == lo], np.float64), hs.scoring_space(C[tp == hi], np.float64),
+                    cfg["_t"][lo] * cfg["_tmax"], cfg["_t"][hi] * cfg["_tmax"], w, len(hp), hvg, seed)
+                clouds[ROW_WOT] = (basis.project(Yw), f"{hs.TAG_WOT}|{seed}"); del Yw
+                rec["waddington_ot"] = {**winfo, "cost_genes": hvg_note}; wot_done.append(d)
+            except Exception as exc:
+                rec["waddington_ot"] = {"status": f"not computed: {type(exc).__name__}: {exc}"}
+                log(f"  {d}: Waddington-OT could not be computed ({type(exc).__name__}: {exc})", lf)
         else:
-            w = (td - lo_[0]) / (hi_[0] - lo_[0])
-        base_means[d] = (1 - w) * C[tp == lo_[1]].mean(0) + w * C[tp == hi_[1]].mean(0)
-        mm_ = C[tp == d].mean(0)
-        rng_d = np.vstack([C[tp == x].mean(0) for _, x in anchor_t] + [mm_])
-        span_d = rng_d.max(0) - rng_d.min(0)
-        # same floor as per_gene_heldout_error.csv, so the two outputs report one
-        # denominator and cannot be read as two different gene sets
-        ok_ = span_d > 1e-3
-        base_relerr[d] = (np.abs(base_means[d] - mm_)[ok_] / span_d[ok_], ok_, span_d, mm_)
-
-    rows = []
-    for ck in cks:
-        sde = _load_sde(ck, dev)
-        rs, rs_all, sks = {}, {}, {}
-        for d in cfg["validate_on"]:
-            meas = C[tp == d]
-            if meas.shape[0] == 0:
-                continue
-            pred = _predict_at(adapter, decoder, sde, ea_of[src[d]], cfg["_t"][src[d]],
-                               cfg["_t"][d], cfg, dev)
-            pm, mm = np.log1p(pred.mean(0)), np.log1p(meas.mean(0))
-            rs_all[d] = float(pearsonr(pm, mm)[0])
-            rs[d] = float(pearsonr(pm[dyn], mm[dyn])[0]) if dyn.sum() >= 3 else np.nan
-            if d in base_means:
-                mraw = meas.mean(0)
-                sB = float(np.sum((base_means[d] - mraw) ** 2))
-                sM = float(np.sum((pred.mean(0) - mraw) ** 2))
-                sks[d] = (1.0 - sM / sB) if sB > 0 else float("nan")
-        s = float(np.mean(list(rs.values()))) if rs else -np.inf
-        sk_ = [v for v in sks.values() if np.isfinite(v)]
-        sel = float(np.mean(sk_)) if sk_ else -np.inf
-        rows.append({"ckpt": os.path.basename(ck), "per_day_dynamic": rs,
-                     "per_day_all_genes": rs_all, "mean_r_dynamic": s,
-                     "per_day_skill_vs_interpolation": sks,
-                     "mean_skill_vs_interpolation": sel,
-                     "mean_r_all_genes": float(np.mean(list(rs_all.values())))
-                     if rs_all else None})
-        log(f"  {os.path.basename(ck):22s} skill={sel:+.4f}   " +
-            "  ".join(f"{k} r={v:.4f}" for k, v in rs.items()) +
-            f"   (all genes {np.mean(list(rs_all.values())):.4f})", lf)
-    # No checkpoint is selected: the last step is used, as in the paper. The scores of the
-    # other checkpoints, if requested, are printed for information only.
-    best = cks[-1]
-    best_sel, best_s = rows[-1]["mean_skill_vs_interpolation"], rows[-1]["mean_r_dynamic"]
-    pt, wt = cfg["pass_threshold"], cfg["warn_threshold"]
-    verdict = "PASS" if best_s >= pt else ("WARN" if best_s >= wt else "FAIL")
-    log(f"\n  checkpoint used: {os.path.basename(best)} (last step)  skill = {best_sel:+.4f}  "
-        f"(held-out r = {best_s:.4f} -> accuracy gate {verdict})", lf)
-    log({"PASS": "  usable. Still validate any single gene you intend to quote.",
-         "WARN": "  trends only; do not trust individual genes. Report this r with any figure.",
-         "FAIL": "  do not use. Check in this order: are time_points the real elapsed times? "
-                 "is counts_layer really integer counts? are there enough cells per time "
-                 "point? is batch confounded with time?"}[verdict], lf)
-
-    # Head-to-head against the no-model comparator. This is the number that decides
-    # whether training bought you anything; the correlation above does not.
-    log("\n=== DOES THE MODEL BEAT DOING NOTHING? ===", lf)
-    log("  comparator: linear interpolation in time between the bracketing anchors "
-        "(no model, no training)", lf)
-    sde_b = _load_sde(best, dev)
-    head = {}
-    for d in cfg["validate_on"]:
-        if d not in base_relerr:
-            continue
-        relB, ok_, span_d, mm_ = base_relerr[d]
-        if ok_.sum() < 3:
-            continue
-        predM = _predict_at(adapter, decoder, sde_b, ea_of[src[d]], cfg["_t"][src[d]],
-                            cfg["_t"][d], cfg, dev).mean(0)
-        relM = np.abs(predM - mm_)[ok_] / span_d[ok_]
-        rM = float(pearsonr(np.log1p(predM[dyn]), np.log1p(mm_[dyn]))[0])
-        rB = float(pearsonr(np.log1p(base_means[d][dyn]), np.log1p(mm_[dyn]))[0])
-        winfrac = float((relM < relB).mean())
-        head[d] = {"r_dynamic_model": rM, "r_dynamic_interpolation": rB,
-                   "median_relerr_model": float(np.median(relM)),
-                   "median_relerr_interpolation": float(np.median(relB)),
-                   "frac_genes_model_better": winfrac,
-                   "frac_model_worse_than_own_range": float((relM > 1).mean()),
-                   "frac_interp_worse_than_own_range": float((relB > 1).mean()),
-                   "n_genes": int(ok_.sum())}
-        # PRIMARY metric: a reference-free skill score against the comparator.
-        #   skill = 1 - SSE(model) / SSE(interpolation)
-        # Nothing is subtracted from the truth, and it penalises magnitude error, which a
-        # correlation does not. Positive means the model removed that fraction of the
-        # comparator's squared error; zero means it bought nothing; negative means it hurt.
-        # Correlation is kept below as an explicitly secondary quantity, because a
-        # correlation can favour the model while its errors are larger -- which is what
-        # happened on our acceptance run (r 0.979 vs 0.966, errors worse).
-        sseM = float(np.sum((predM[ok_] - mm_[ok_]) ** 2))
-        sseB = float(np.sum((base_means[d][ok_] - mm_[ok_]) ** 2))
-        skill = 1.0 - sseM / sseB if sseB > 0 else float("nan")
-        # Paired inference on the per-gene error difference: a marginal comparison of two
-        # medians is not evidence. Bootstrap the paired difference and run a sign test.
-        diff = relB - relM                       # positive = model closer on that gene
-        rs_ = np.random.RandomState(cfg["seed"])
-        boot = np.array([diff[rs_.randint(0, len(diff), len(diff))].mean()
-                         for _ in range(2000)])
-        lo_ci, hi_ci = (float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5)))
-        nw = int((diff > 0).sum()); nt = int(np.isfinite(diff).sum())
-        try:
-            from scipy.stats import binomtest
-            sign_p = float(binomtest(nw, nt, 0.5).pvalue)
-        except Exception:
-            from scipy.stats import binom
-            sign_p = float(2 * min(binom.cdf(nw, nt, 0.5), 1 - binom.cdf(nw - 1, nt, 0.5)))
-        head[d].update({"skill_score_vs_interpolation": skill,
-                        "paired_mean_error_advantage": float(diff.mean()),
-                        "paired_ci95": [lo_ci, hi_ci],
-                        "sign_test_wins": nw, "sign_test_n": nt, "sign_test_p": sign_p})
-
-        log(f"  {d}  (n={int(ok_.sum()):,} genes)", lf)
-        log(f"    skill score vs interpolation  {skill:+.4f}"
-            f"   [1 - SSE(model)/SSE(interpolation)]", lf)
-        log(f"    paired error advantage        {diff.mean():+.4f}  "
-            f"95% CI [{lo_ci:+.4f}, {hi_ci:+.4f}]  "
-            f"closer on {nw:,}/{nt:,} genes, sign p={sign_p:.2e}", lf)
-        log(f"    {'':22s}{'r (dynamic)':>13s}{'median rel.err':>16s}", lf)
-        log(f"    {'model':22s}{rM:13.4f}{np.median(relM):16.3f}", lf)
-        log(f"    {'interpolate anchors':22s}{rB:13.4f}{np.median(relB):16.3f}", lf)
-
-    beats = [v for v in head.values()
-             if v.get("skill_score_vs_interpolation", float("-inf")) > 0
-             and v.get("paired_ci95", [0, 0])[0] > 0]
-    if head:
-        log(f"\n  beats interpolation on {len(beats)} of {len(head)} held-out day(s); "
-            f"held-out r = {best_s:.4f} ({verdict})", lf)
-        head["_summary"] = {"days_beating_comparator": len(beats),
-                            "days_tested": len(head),
-                            "accuracy_gate": verdict, "r_dynamic": best_s}
-    json.dump({"validated": True, "sde_ckpt": best, "mean_heldout_r_dynamic": best_s,
-               "mean_skill_vs_interpolation": best_sel,
-               "selection": "none: the checkpoint at the last step is used, as in the paper; "
-                            "held-out time points are scored and never used to select",
-               "verdict": verdict, "all_checkpoints": rows,
-               "vs_interpolation_baseline": head,
-               "n_dynamic_genes": int(dyn.sum()), "n_genes_total": int(len(dyn)),
-               "metric": "Pearson r of log1p mean profile on DYNAMIC genes "
-                         "(log1p range >= threshold across measured time points); "
-                         "the all-gene figure is recorded too but is inflated by "
-                         "genes that barely move",
-               "start_anchor": src}, open(P["chosen"], "w"), indent=1)
-    return best
+            rec["waddington_ot"] = {"status": f"not computed: {why_not}"}
+        clouds[ROW_START] = (hs.project_counts(basis, C[tp == lo]), f"{hs.TAG_START}|-1")
+        clouds[ROW_FLOOR] = (Ph[nA:], f"{hs.TAG_FLOOR}|-1")
+        assert n_side == hs.n_per_side(nA, [len(v[0]) for v in clouds.values()])
+        res = hs.score(Ph[:nA], clouds, n_side)
+        rec.update({"status": "scored", "n_cells_per_side": n_side, "n_draws": hs.N_DRAWS,
+                    "n_principal_components": basis.n_pc, "w1": res})
+        n_scored += 1
+        log(f"\n  {d}  (generated from {lo}; between {lo} and {hi}, {100 * w:.0f}% of the interval; "
+            f"{n_side:,} cells per side, {hs.N_DRAWS} draws)", lf)
+        if n_side < hs.N_SIDE:
+            log(f"    NOTE: fewer than {hs.N_SIDE:,} cells per side (the paper uses {hs.N_SIDE:,}); "
+                f"distances from smaller samples are larger and noisier.", lf)
+        what = {ROW_MODEL: "generated cells, one per start cell",
+                ROW_WOT: "published reference: pairs the two flanking time points",
+                ROW_START: "control: as if nothing changed since the start time point",
+                ROW_FLOOR: "floor: two samples of the same measured time point"}
+        for k, v in res.items():
+            log(f"    {k:44s} W1 = {v['w1']:8.3f} +/- {v['sd']:.3f}   {what[k]}", lf)
+        if ROW_WOT in res:
+            a_, b_ = res[ROW_MODEL]["w1"], res[ROW_WOT]["w1"]
+            rec["closer_to_measured_cells"] = ROW_MODEL if a_ < b_ else (ROW_WOT if b_ < a_ else "tie")
+            log("    -> " + {ROW_MODEL: "CellLapse is closer to the measured cells than Waddington-OT",
+                             ROW_WOT: "Waddington-OT is closer to the measured cells than CellLapse",
+                             "tie": "CellLapse and Waddington-OT are equally close to the measured cells"}
+                [rec["closer_to_measured_cells"]], lf)
+        rec["celllapse_closer_than_start_unchanged"] = bool(res[ROW_MODEL]["w1"] < res[ROW_START]["w1"])
+        if not rec["celllapse_closer_than_start_unchanged"]:
+            log("    -> on this distance the generated cells are no closer to the measured cells "
+                "than the start cells left unchanged", lf)
+    cmp_ = [r["closer_to_measured_cells"] for r in per.values() if "closer_to_measured_cells" in r]
+    if cmp_:
+        log(f"\n  CellLapse is closer than Waddington-OT on {cmp_.count(ROW_MODEL)} of {len(cmp_)} "
+            f"held-out time point(s).", lf)
+    if not n_scored:
+        log("\n  no held-out time point could be scored -- NOTHING IS VALIDATED.", lf)
+    json.dump({"validated": bool(n_scored), **base,
+               "seed": seed,
+               "metric": "Wasserstein-1 distance to the first half of the measured cells of the "
+                         "held-out time point; principal components fitted on the training time "
+                         "points; log(1 + counts per 10,000) over the output genes; mean and "
+                         "standard deviation over draws; exact optimal assignment",
+               "generated_cells": "one zero-inflated log-normal draw per start cell, uniform "
+                                  "weights (the row CellLapse_without_composition of the paper's "
+                                  "scorer; no cell-type labels are used); generated on the CPU",
+               "heldout": per,
+               "leakage_audit": {
+                   "principal_components_fitted_on": anchors,
+                   "highly_variable_genes_chosen_on": anchors if wot_done else None,
+                   "transport_map_computed_on": ("the two flanking training time points"
+                                                 if wot_done else None),
+                   "waddington_ot_computed_for": wot_done,
+                   "output_gene_filter_on": "training time points (encode stage)",
+                   "checkpoint": "fixed last training step; not selected on any score",
+                   "heldout_cells_in_any_fit": False,
+                   "heldout_cell_count_used_for": "the number of cells Waddington-OT returns and "
+                                                  "the fixed permutation of the cells, as in the paper"}},
+              open(P["chosen"], "w"), indent=1)
+    return final
 
 
 # ------------------------------------------------------------------- predict

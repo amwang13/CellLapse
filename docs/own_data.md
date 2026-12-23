@@ -185,33 +185,55 @@ Five stages run in order, and `--only` runs a subset, for example `--only valida
 | `encode` | Chooses the output genes on the training cells and encodes every cell with the frozen encoder, in the paper's sets. | `cache/stack_emb.npy`, `cache/counts.npy`, `cache/meta.csv` (time point and barcode of every cell), `cache/genes.json` |
 | `train` | Trains the adapter and the count decoder on training cells only, 40,000 steps. | `runs/adapter_decoder.pt` |
 | `sde` | Trains the latent SDE between adjacent training time points, 40,000 steps. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
-| `validate` | Generates each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores it. Chooses nothing. | `runs/chosen.json` |
+| `validate` | Generates the cells of each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores them as the paper does, beside Waddington-OT (step 6). Chooses nothing. | `runs/chosen.json` |
 | `predict` | The mean profile of each generated cell at each requested time and at each held-out time point. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv`, `results/per_gene_heldout_error.csv` |
 
 `generate_cells.py` then writes the cells themselves; see step 7.
 
 ## 6. Read the check before you believe anything
 
-The validate stage prints, for each held-out time point:
+The validate stage scores each held-out time point the way the paper scores a withheld day. It
+generates the cells of that time point, exactly as `generate_cells.py` does, and measures how
+far they are from the cells sequenced there: the **Wasserstein-1 distance** between the two
+populations in 50 principal components fitted on the training time points only, on
+log(1 + counts per 10,000) over the output genes, with 1,000 cells per side and 20 draws
+(`celllapse/heldout_scoring.py`; fed the paper's archived cells it returns the paper's archived
+numbers). Lower is closer. Four populations are scored against the same measured cells:
 
-* the correlation between generated and measured mean expression on **dynamic genes**, those
-  whose mean moves across the sequenced time points. The all-gene correlation is printed too
-  but is inflated by the many genes that barely change;
-* the same numbers for **linear interpolation between the two flanking training time points**,
-  which involves no model. A held-out time point on a smooth course sits close to the midpoint
-  of its neighbours, so a correlation of 0.98 means nothing until it is set beside this.
+| Row | What it is | How to read it |
+|---|---|---|
+| `CellLapse` | The generated cells: one per measured start cell, every cell with the same weight, no cell-type labels (the row `CellLapse_without_composition` of the paper's scorer). | The number you are checking. |
+| `Waddington-OT` | The published reference (Schiebinger et al., 2019). It pairs the measured cells of the two flanking training time points by optimal transport and moves each pair along a straight line. Run with the official `wot` package and its defaults, as in the paper (`celllapse/wot_reference.py`). | If it is closer than CellLapse, pairing the two flanking samples already describes this time point at least as well as the model. |
+| `start time point, measured cells unchanged` | All measured cells of the time point the generation started from, left as they are. | A control. If CellLapse is not closer than this, generating bought nothing over the start cells on this distance. |
+| `measured, other half` | The other half of the cells measured at the held-out time point. | An empirical floor: the distance between two samples of the same population. A method is not expected to go below it. |
 
-Held-out Pearson at or above `pass_threshold` (0.80) is usable; between that and
-`warn_threshold` (0.60) read trends only; below, do not use.
+There is no pass mark. The stage states which of CellLapse and Waddington-OT is closer, and
+`runs/chosen.json` holds every number with its standard deviation over draws, the number of
+cells per side and a record of which cells entered which fit. When the two flanking
+samples are close in time, pairing their measured cells can already be a sufficient estimate of
+the time point between them, as the paper reports for its two organoid courses. What CellLapse
+adds is generated cells that are tied to measured start cells, so that outcomes can be grouped
+by starting population, and an estimate at any requested time.
 
-**This stage is a quick check on mean expression. It is not how the paper scores a generated
-day.** The paper compares the generated cells with the measured cells of the withheld day as
-populations: distances between the two sets of cells, per-gene detection and variance, cell
-composition and differential expression, set against published methods (see the paper's
-Methods; `celllapse/paper/interp_score2.py` computes the first round of those read-outs for
-the two organoid courses). To judge your own run the same way, hold out a time point, run
-`generate_cells.py`, which always generates the held-out time point, and compare those cells
-with the cells measured there as you would compare two sequenced samples.
+Three things change the numbers and are printed when they apply. When the held-out
+time point has fewer than 2,000 cells, or its start time point fewer than 1,000, fewer cells per
+side are used, and distances from smaller samples are larger and noisier, so compare rows within
+a time point, not across time points. A held-out time point with fewer than 100 cells is not
+scored, and neither is one whose start time point has fewer than 50 cells. Fewer than 50
+directions of variation among the training cells (few genes, few cells) give fewer principal
+components. The cells are generated on the CPU, as for the paper, so the check scores exactly
+the cells `generate_cells.py` writes.
+
+Waddington-OT needs the `wot` package, which `requirements-train.txt` installs. Without it, or
+if it fails on your data, the other three rows are still printed and the reference is reported
+as not computed, with the reason. It holds the two flanking time points as dense matrices and
+a cells-by-cells transport map: with flanking time points of 9,456 and 5,692 cells over 14,160
+genes (a withheld day of the paper's inner ear course) the peak was about 10 GB of memory.
+
+For the other read-outs of the paper (per-gene detection and variance, cell composition,
+differential expression), run `generate_cells.py`, which always generates the held-out time
+point, and compare those cells with the cells measured there as you would compare two sequenced
+samples.
 
 `results/per_gene_heldout_error.csv` carries per-gene numbers. An overall correlation does not
 license a claim about any single gene; check that gene in this file before quoting its curve.
@@ -279,8 +301,11 @@ the paper: it gave the encoder log-normalised values restricted to the output ge
 subsample of 2,000 cells per time point in one joint call, trained 20,000 + 10,000 steps, trained
 the SDE on every ordered pair of time points, picked the checkpoint on the held-out time points,
 chose the output genes on all cells including held-out ones, and generated every time from the
-earliest time point with 600 cells. `generate_cells.py` rounded its main output. All of these
-now follow the paper. A run directory made with the old version should be discarded and rerun;
+earliest time point with 600 cells. `generate_cells.py` rounded its main output. Its held-out
+check compared mean expression with a straight line between the means of the two flanking time
+points and applied a correlation threshold; the check now scores the generated cells by the
+Wasserstein-1 distance of the paper, beside Waddington-OT (step 6). All of these now follow the
+paper. A run directory made with the old version should be discarded and rerun;
 old configs still load (`lognorm_layer` is ignored, `predict_t` keeps its meaning as a fraction
 of the way from the first to the last time point).
 

@@ -404,8 +404,8 @@ sde_steps: 40000
 sde_save_every: 2000
 n_cells_predict: 6000
 seed: 42
-# This config holds out one time point so the run ends with a check. Once the check passes,
-# set  validate_on: []  and add that time point to anchor_days, then rerun, so the final model
+# This config holds out one time point so the run ends with a check (docs/own_data.md, step 6).
+# After reading it, set  validate_on: []  and add that time point to anchor_days, then rerun, so the final model
 # is trained on every sequenced time point. The paper reports three seeds: 42, 43, 44.
 """
         print(f"\nConfig ({note}):\n")

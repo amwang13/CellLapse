@@ -21,7 +21,19 @@ and checks that
   4. generate_cells.py starts each requested time from the nearest preceding training time
      point, picks the start cells by the paper's rule (independent of the training seed), and
      its cells equal those of the paper's generation code (interp_score2.generate:
-     adapter -> SDE, seed 1000 + seed -> one ZILN draw per cell, seed 7000 + seed), unrounded.
+     adapter -> SDE, seed 1000 + seed -> one ZILN draw per cell, seed 7000 + seed), unrounded;
+  5. a run directory trained with another config is refused;
+  6. the validate stage scores the held-out time point by the Wasserstein-1 distance of the paper:
+     its CellLapse row is recomputed here from the cells generate_cells.py wrote and must be
+     identical, the floor is below the unchanged start cells, and no held-out cell enters a fit;
+  7. the same stage without the optional `wot` package still runs and says the published
+     reference was not computed; with it, the Waddington-OT row is present;
+  8. a second, smaller run: two held-out time points, one too small to score, fewer than 50
+     genes (so fewer than 50 principal components);
+  9. the scorer returns fixed values on a fixed input. Those values were produced by the
+     implementation that reproduces the archived numbers of the paper's own scorer on all 14
+     withheld days of the two organoid courses (difference 0), so a change here is a change
+     away from the paper.
 """
 import hashlib, json, os, subprocess, sys, tempfile
 import numpy as np
@@ -29,12 +41,14 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); CL = os.path.join(ROOT, "celllapse")
 TIMES = {"D2": 2.0, "D3": 3.0, "D9": 9.0, "D20": 20.0}; ANCHORS_SHUFFLED = ["D20", "D2", "D9"]; HELD = ["D3"]
 A_STEPS = S_STEPS = 300; SEED = 42; G = 120; N = 400
+GOLDEN = [13.588396, 0.050277, 12.875116, 0.0]      # check 9
 
 
-def make_cache(out):
+def make_cache(out, sizes=None, G=G):
     rs = np.random.RandomState(0); os.makedirs(os.path.join(out, "cache"), exist_ok=True); os.makedirs(os.path.join(out, "runs"), exist_ok=True)
     emb, C, tp = [], [], []
     for k, d in enumerate(TIMES):
+        N = (sizes or {}).get(d, globals()["N"])
         emb.append(rs.normal(0.3 * k, 1.0, (N, 1600)).astype(np.float32))
         C.append(rs.poisson(rs.gamma(0.3, 2.0 + k, (1, G)), (N, G)).astype(np.float32)); tp += [d] * N
     np.save(f"{out}/cache/stack_emb.npy", np.vstack(emb)); np.save(f"{out}/cache/counts.npy", np.vstack(C))
@@ -43,14 +57,14 @@ def make_cache(out):
     json.dump({"genes": [f"G{i}" for i in range(G)], "emb_dim": 1600}, open(f"{out}/cache/genes.json", "w"))
 
 
-def write_config(out, path):
+def write_config(out, path, anchors=ANCHORS_SHUFFLED, held=HELD):
     open(path, "w").write(f"""input_h5ad: {out}/unused.h5ad
 counts_layer: counts
 time_column: day
 time_points: {{{', '.join(f"'{k}': {v}" for k, v in TIMES.items())}}}
-anchor_days: {ANCHORS_SHUFFLED}
-validate_on: {HELD}
-predict_days: {HELD}
+anchor_days: {anchors}
+validate_on: {held}
+predict_days: {held}
 predict_times: [5, 9, 15]
 output_dir: {out}
 stack_ckpt: {__file__}
@@ -66,10 +80,10 @@ n_cells_predict: 250
 def worker(mode, out, cfg_path):
     import torch as th
     th.set_num_threads(1); sys.path.insert(0, CL)
-    if mode == "user":
+    if mode in ("user", "small"):
         import stack_pipeline as sp
         cfg = sp.load_config(cfg_path); P = sp.paths(cfg); lf = open(os.path.join(out, "pipeline.log"), "a")
-        assert cfg["anchor_days"] == ["D2", "D9", "D20"], cfg["anchor_days"]
+        assert mode == "small" or cfg["anchor_days"] == ["D2", "D9", "D20"], cfg["anchor_days"]
         info = json.load(open(P["genes"])); info["made_with"] = sp._fingerprint(cfg, "encode"); json.dump(info, open(P["genes"], "w"))
         sp.stage_train(cfg, P, lf); sp.stage_sde(cfg, P, lf)
         return
@@ -152,6 +166,70 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(CL, "generate_cells.py"), "--config", c2], capture_output=True, text=True)
     assert r.returncode != 0 and "different config" in (r.stdout + r.stderr), "a model trained with another seed was reused silently"
     print("5. a run directory trained with another config is refused, not reused")
+
+    # 6. validate stage == an independent recomputation from the cells generate_cells.py wrote
+    import heldout_scoring as hs
+    pipe = os.path.join(CL, "stack_pipeline.py")
+    def validate(cfg_file, hide_wot=False):
+        code = ("import sys, runpy\n" + ("sys.modules['wot'] = None\n" if hide_wot else "") +
+                f"sys.argv = [{pipe!r}, '--config', {cfg_file!r}, '--only', 'validate']\nrunpy.run_path({pipe!r}, run_name='__main__')\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        if r.returncode: print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit("FAIL: validate stage")
+        return r.stdout
+    has_wot = True
+    try: import wot  # noqa: F401
+    except Exception: has_wot = False
+    log_ = validate(cfg_path); J = json.load(open(P["chosen"])); H = J["heldout"]["D3"]; W = H["w1"]
+    assert J["validated"] and H["status"] == "scored" and H["flanking_training_time_points"] == ["D2", "D9"], H
+    assert not any(k in json.dumps(J).lower() for k in ("pearson", "skill", "verdict", "linear interpolation")), "a mean-expression read-out is back"
+    order = sorted(TIMES, key=TIMES.get); perm = hs.fixed_permutation(tp, order); anchors = [d for d in order if d not in HELD]
+    B = hs.Basis(hs.scoring_space(C[np.concatenate([perm[d][:hs.N_FIT] for d in anchors])]))
+    hp = perm["D3"]; nA = len(hp) // 2; Ph = B.project(hs.scoring_space(C[hp])); n_side = H["n_cells_per_side"]
+    sel3 = (g.obs["time"].round(6) == 3.0).values
+    mine = hs.score(Ph[:nA], {"m": (B.project(hs.scoring_space(g.X[sel3].toarray())), f"{hs.TAG_MODEL}|{SEED}"),
+                              "s": (B.project(hs.scoring_space(C[tp == "D2"])), f"{hs.TAG_START}|-1"),
+                              "f": (Ph[nA:], f"{hs.TAG_FLOOR}|-1")}, n_side)
+    dm = max(abs(mine["m"]["w1"] - W[sp.ROW_MODEL]["w1"]), abs(mine["s"]["w1"] - W[sp.ROW_START]["w1"]), abs(mine["f"]["w1"] - W[sp.ROW_FLOOR]["w1"]))
+    print(f"6. validate stage: CellLapse W1 {W[sp.ROW_MODEL]['w1']:.4f}, start unchanged {W[sp.ROW_START]['w1']:.4f}, floor {W[sp.ROW_FLOOR]['w1']:.4f} "
+          f"({n_side} cells per side); vs recomputation from generate_cells.py max |difference| = {dm:.3g}")
+    assert dm < 1e-9 and W[sp.ROW_FLOOR]["w1"] < W[sp.ROW_START]["w1"] and W[sp.ROW_FLOOR]["w1"] < W[sp.ROW_MODEL]["w1"]
+    A = J["leakage_audit"]; assert A["principal_components_fitted_on"] == anchors and A["heldout_cells_in_any_fit"] is False
+
+    # 7. with and without the optional Waddington-OT package
+    if has_wot:
+        assert sp.ROW_WOT in W and W[sp.ROW_WOT]["w1"] > W[sp.ROW_FLOOR]["w1"] and H["closer_to_measured_cells"] in (sp.ROW_MODEL, sp.ROW_WOT, "tie"), W
+        assert A["highly_variable_genes_chosen_on"] == anchors
+    log2 = validate(cfg_path, hide_wot=True); J2 = json.load(open(P["chosen"])); H2 = J2["heldout"]["D3"]
+    assert sp.ROW_WOT not in H2["w1"] and "not computed" in H2["waddington_ot"]["status"] and "not installed" in log2
+    assert "closer_to_measured_cells" not in H2 and J2["leakage_audit"]["transport_map_computed_on"] is None and abs(H2["w1"][sp.ROW_MODEL]["w1"] - W[sp.ROW_MODEL]["w1"]) < 1e-9
+    print("7. Waddington-OT row: " + (f"present (W1 {W[sp.ROW_WOT]['w1']:.4f})" if has_wot else "wot is not installed here, row not tested") +
+          "; without the package the stage still runs and says the reference was not computed")
+    if has_wot: validate(cfg_path)
+
+    # 8. small run: two held-out time points, one too small, fewer than 50 genes
+    out8 = os.path.join(tmp, "small"); make_cache(out8, sizes={"D2": 120, "D3": 120, "D9": 60, "D20": 120}, G=40)
+    cfg8 = os.path.join(tmp, "small.yaml"); write_config(out8, cfg8, anchors=["D2", "D20"], held=["D3", "D9"])
+    r = subprocess.run([sys.executable, os.path.abspath(__file__), "small", out8, cfg8], capture_output=True, text=True)
+    if r.returncode: print(r.stdout[-3000:], r.stderr[-3000:]); raise SystemExit("FAIL: training of the small run")
+    log8 = validate(cfg8); J8 = json.load(open(os.path.join(out8, "runs", "chosen.json"))); a8, b8 = J8["heldout"]["D3"], J8["heldout"]["D9"]
+    assert J8["validated"] and a8["status"] == "scored" and a8["n_cells_per_side"] == 60 and a8["n_principal_components"] == 40, a8
+    assert b8["status"].startswith("not scored") and "w1" not in b8, b8
+    assert a8["flanking_training_time_points"] == ["D2", "D20"] and J8["leakage_audit"]["principal_components_fitted_on"] == ["D2", "D20"]
+    assert "only 40 principal components" in log8 and "fewer than 1,000 cells per side" in log8
+    print("8. small run: D3 scored with 60 cells per side in 40 principal components; D9 (60 cells) reported as too small; training time points only in every fit")
+
+    # 9. fixed input -> fixed values
+    rs9 = np.random.RandomState(7); mu = rs9.gamma(0.5, 2.0, (1, 300))
+    cnt = lambda n, f: rs9.poisson(mu * f, (n, 300)).astype(np.float32)
+    B9 = hs.Basis(hs.scoring_space(cnt(600, 1.0))); T9 = B9.project(hs.scoring_space(cnt(400, 1.3)))
+    r9 = hs.score(T9[:200], {"a": (B9.project(hs.scoring_space(cnt(500, 1.0))), f"{hs.TAG_MODEL}|42"), "f": (T9[200:], f"{hs.TAG_FLOOR}|-1")}, 200)
+    got9 = [r9["a"]["w1"], r9["a"]["sd"], r9["f"]["w1"], r9["f"]["sd"]]
+    print("9. scorer on a fixed input:", " ".join(f"{v:.6f}" for v in got9))
+    Xr = np.repeat(cnt(3, 1.0), 40, axis=0); Br = hs.Basis(hs.scoring_space(Xr)); assert Br.n_pc == 2 and np.isfinite(Br.project(hs.scoring_space(Xr))).all(), Br.n_pc
+    try: hs.Basis(hs.scoring_space(np.ones((30, 20), np.float32))); raise SystemExit("FAIL: constant training cells were accepted")
+    except ValueError: pass
+    print("   rank-deficient training cells: only the components that vary are kept; constant cells are refused")
+    assert GOLDEN is not None and np.allclose(got9, GOLDEN, atol=2e-4), ("the scorer changed", got9, GOLDEN)
     print("ALL PASS")
 
 
