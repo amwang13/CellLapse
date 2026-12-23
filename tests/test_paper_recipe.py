@@ -26,8 +26,9 @@ and checks that
   6. the validate stage scores the held-out time point by the Wasserstein-1 distance of the paper:
      its CellLapse row is recomputed here from the cells generate_cells.py wrote and must be
      identical, the floor is below the unchanged start cells, and no held-out cell enters a fit;
-  7. the same stage without the optional `wot` package still runs and says the published
-     reference was not computed; with it, the Waddington-OT row is present;
+  7. by default the check has no Waddington-OT row; with waddington_ot_reference: true the row
+     is present when the optional `wot` package is installed, and without the package the
+     stage still runs and says the reference was not computed;
   8. a second, smaller run: two held-out time points, one too small to score, fewer than 50
      genes (so fewer than 50 principal components);
   9. the scorer returns fixed values on a fixed input. Those values were produced by the
@@ -195,16 +196,21 @@ def main():
     assert dm < 1e-9 and W[sp.ROW_FLOOR]["w1"] < W[sp.ROW_START]["w1"] and W[sp.ROW_FLOOR]["w1"] < W[sp.ROW_MODEL]["w1"]
     A = J["leakage_audit"]; assert A["principal_components_fitted_on"] == anchors and A["heldout_cells_in_any_fit"] is False
 
-    # 7. with and without the optional Waddington-OT package
+    # 7. Waddington-OT is off by default; opt-in, with and without the optional package
+    assert list(W) == [sp.ROW_MODEL, sp.ROW_START, sp.ROW_FLOOR] and "waddington_ot" not in H and "addington" not in log_, (list(W), log_[-800:])
+    assert "closer_to_measured_cells" not in json.dumps(J) and "addington" not in json.dumps(J), J
+    cfg_wot = os.path.join(tmp, "with_wot.yaml"); open(cfg_wot, "w").write(open(cfg_path).read() + "waddington_ot_reference: true\n")
     if has_wot:
-        assert sp.ROW_WOT in W and W[sp.ROW_WOT]["w1"] > W[sp.ROW_FLOOR]["w1"] and H["closer_to_measured_cells"] in (sp.ROW_MODEL, sp.ROW_WOT, "tie"), W
-        assert A["highly_variable_genes_chosen_on"] == anchors
-    log2 = validate(cfg_path, hide_wot=True); J2 = json.load(open(P["chosen"])); H2 = J2["heldout"]["D3"]
+        validate(cfg_wot); J1 = json.load(open(P["chosen"])); W1_ = J1["heldout"]["D3"]["w1"]
+        assert sp.ROW_WOT in W1_ and W1_[sp.ROW_WOT]["w1"] > W1_[sp.ROW_FLOOR]["w1"] and "closer_to_measured_cells" not in json.dumps(J1), W1_
+        assert J1["leakage_audit"]["waddington_ot_reference"]["highly_variable_genes_chosen_on"] == anchors and abs(W1_[sp.ROW_MODEL]["w1"] - W[sp.ROW_MODEL]["w1"]) < 1e-9
+    log2 = validate(cfg_wot, hide_wot=True); J2 = json.load(open(P["chosen"])); H2 = J2["heldout"]["D3"]
     assert sp.ROW_WOT not in H2["w1"] and "not computed" in H2["waddington_ot"]["status"] and "not installed" in log2
-    assert "closer_to_measured_cells" not in H2 and J2["leakage_audit"]["transport_map_computed_on"] is None and abs(H2["w1"][sp.ROW_MODEL]["w1"] - W[sp.ROW_MODEL]["w1"]) < 1e-9
-    print("7. Waddington-OT row: " + (f"present (W1 {W[sp.ROW_WOT]['w1']:.4f})" if has_wot else "wot is not installed here, row not tested") +
+    assert J2["leakage_audit"]["waddington_ot_reference"]["transport_map_computed_on"] is None and abs(H2["w1"][sp.ROW_MODEL]["w1"] - W[sp.ROW_MODEL]["w1"]) < 1e-9
+    print("7. Waddington-OT: no row by default; with waddington_ot_reference: true " +
+          (f"the row is present (W1 {W1_[sp.ROW_WOT]['w1']:.4f})" if has_wot else "(wot is not installed here, row not tested)") +
           "; without the package the stage still runs and says the reference was not computed")
-    if has_wot: validate(cfg_path)
+    validate(cfg_path)
 
     # 8. small run: two held-out time points, one too small, fewer than 50 genes
     out8 = os.path.join(tmp, "small"); make_cache(out8, sizes={"D2": 120, "D3": 120, "D9": 60, "D20": 120}, G=40)

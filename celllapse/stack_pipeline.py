@@ -25,9 +25,8 @@ THIS FILE RUNS THE RECIPE OF THE PAPER. Every default below is the setting the p
     sde       40,000 steps, on pairs of ADJACENT training time points only.
     validate  the checkpoint at the last step is used. The cells generated for each held-out time
               point are scored as in the paper (Wasserstein-1 distance to the measured cells in 50
-              principal components fitted on the training time points), beside the published
-              reference Waddington-OT, a no-change control and the measured floor. Nothing is
-              chosen on these scores.
+              principal components fitted on the training time points), beside a no-change
+              control and the measured floor. Nothing is chosen on these scores.
     predict   each requested time is generated from the measured cells of the nearest PRECEDING
               training time point (up to 6,000 cells).
 
@@ -144,6 +143,8 @@ sde_int_steps: 80           # Euler-Maruyama steps per integration
 lr: 0.001
 seed: 42                    # the paper trains seeds 42, 43 and 44 and reports all three
 n_cells_predict: 6000       # start cells per generated time (all cells of the start day if fewer)
+waddington_ot_reference: false   # true = the held-out check also scores Waddington-OT, a reference
+                            # tool that interpolates measured cells (needs the wot package)
 """
 
 
@@ -230,13 +231,14 @@ def load_config(path):
     old = [k for k in ("pass_threshold", "warn_threshold", "score_all_checkpoints") if k in cfg]
     if old:
         print(f"NOTE: {', '.join(old)} no longer used. Held-out time points are scored by the "
-              f"Wasserstein-1 distance of the paper, against Waddington-OT; there is no "
-              f"correlation threshold.", flush=True)
+              f"Wasserstein-1 distance of the paper; there is no correlation threshold.",
+              flush=True)
     for k, v in [("cells_per_timepoint", 0), ("adapter_steps", 40000),
                  ("sde_steps", 40000), ("sde_save_every", 2000),
                  ("adapter_batch", 256), ("sde_batch", 128), ("sde_int_steps", 80),
                  ("lr", 1e-3), ("seed", 42), ("encode_batch_size", 1),
                  ("n_cells_predict", 6000), ("predict_times", []),
+                 ("waddington_ot_reference", False),
                  ("min_frac_cells_expressed", 0.01), ("max_genes", 0),
                  ("predict_days", []),
                  ("predict_t", [])]:
@@ -644,11 +646,13 @@ def stage_validate(cfg, P, lf):
 
     The cells generated for a held-out time point are compared with the cells measured on it
     by the Wasserstein-1 distance in 50 principal components fitted on the training time
-    points (heldout_scoring.py reproduces the paper's scorer, random streams included). Three
-    more populations are scored the same way: the published reference, Waddington-OT, run with
-    the official package on the two flanking training time points (wot_reference.py); the
-    measured cells of the start time point left unchanged; and the other half of the measured
-    cells of the held-out time point, which is the floor. Nothing is selected on these scores."""
+    points (heldout_scoring.py reproduces the paper's scorer, random streams included). Two
+    more populations are scored the same way: the measured cells of the start time point left
+    unchanged, and the other half of the measured cells of the held-out time point, which is
+    the floor. With waddington_ot_reference: true the reference tool Waddington-OT, which
+    interpolates the measured cells of the two flanking training time points, is run with the
+    official package (wot_reference.py) and listed as a further row. Nothing is selected on
+    these scores."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import heldout_scoring as hs
     import wot_reference as wr
@@ -689,9 +693,10 @@ def stage_validate(cfg, P, lf):
     if basis.n_pc < hs.N_PC:
         log(f"  NOTE: only {basis.n_pc} principal components are available (the paper uses "
             f"{hs.N_PC}); distances are not comparable with the paper's.", lf)
-    have_wot, why_not = wr.available()
-    if not have_wot:
-        log(f"  NOTE: the published reference (Waddington-OT) is not computed: {why_not}", lf)
+    want_wot = bool(cfg.get("waddington_ot_reference"))
+    have_wot, why_not = wr.available() if want_wot else (False, "")
+    if want_wot and not have_wot:
+        log(f"  NOTE: waddington_ot_reference is set, but Waddington-OT is not computed: {why_not}", lf)
     hvg = hvg_note = None
     wot_done = []
     per, n_scored = {}, 0
@@ -737,7 +742,7 @@ def stage_validate(cfg, P, lf):
             except Exception as exc:
                 rec["waddington_ot"] = {"status": f"not computed: {type(exc).__name__}: {exc}"}
                 log(f"  {d}: Waddington-OT could not be computed ({type(exc).__name__}: {exc})", lf)
-        else:
+        elif want_wot:
             rec["waddington_ot"] = {"status": f"not computed: {why_not}"}
         clouds[ROW_START] = (hs.project_counts(basis, C[tp == lo]), f"{hs.TAG_START}|-1")
         clouds[ROW_FLOOR] = (Ph[nA:], f"{hs.TAG_FLOOR}|-1")
@@ -752,26 +757,15 @@ def stage_validate(cfg, P, lf):
             log(f"    NOTE: fewer than {hs.N_SIDE:,} cells per side (the paper uses {hs.N_SIDE:,}); "
                 f"distances from smaller samples are larger and noisier.", lf)
         what = {ROW_MODEL: "generated cells, one per start cell",
-                ROW_WOT: "published reference: pairs the two flanking time points",
+                ROW_WOT: "reference tool: interpolates measured cells of the two flanking time points",
                 ROW_START: "control: as if nothing changed since the start time point",
                 ROW_FLOOR: "floor: two samples of the same measured time point"}
         for k, v in res.items():
             log(f"    {k:44s} W1 = {v['w1']:8.3f} +/- {v['sd']:.3f}   {what[k]}", lf)
-        if ROW_WOT in res:
-            a_, b_ = res[ROW_MODEL]["w1"], res[ROW_WOT]["w1"]
-            rec["closer_to_measured_cells"] = ROW_MODEL if a_ < b_ else (ROW_WOT if b_ < a_ else "tie")
-            log("    -> " + {ROW_MODEL: "CellLapse is closer to the measured cells than Waddington-OT",
-                             ROW_WOT: "Waddington-OT is closer to the measured cells than CellLapse",
-                             "tie": "CellLapse and Waddington-OT are equally close to the measured cells"}
-                [rec["closer_to_measured_cells"]], lf)
         rec["celllapse_closer_than_start_unchanged"] = bool(res[ROW_MODEL]["w1"] < res[ROW_START]["w1"])
         if not rec["celllapse_closer_than_start_unchanged"]:
             log("    -> on this distance the generated cells are no closer to the measured cells "
                 "than the start cells left unchanged", lf)
-    cmp_ = [r["closer_to_measured_cells"] for r in per.values() if "closer_to_measured_cells" in r]
-    if cmp_:
-        log(f"\n  CellLapse is closer than Waddington-OT on {cmp_.count(ROW_MODEL)} of {len(cmp_)} "
-            f"held-out time point(s).", lf)
     if not n_scored:
         log("\n  no held-out time point could be scored -- NOTHING IS VALIDATED.", lf)
     json.dump({"validated": bool(n_scored), **base,
@@ -786,15 +780,17 @@ def stage_validate(cfg, P, lf):
                "heldout": per,
                "leakage_audit": {
                    "principal_components_fitted_on": anchors,
-                   "highly_variable_genes_chosen_on": anchors if wot_done else None,
-                   "transport_map_computed_on": ("the two flanking training time points"
-                                                 if wot_done else None),
-                   "waddington_ot_computed_for": wot_done,
                    "output_gene_filter_on": "training time points (encode stage)",
                    "checkpoint": "fixed last training step; not selected on any score",
                    "heldout_cells_in_any_fit": False,
-                   "heldout_cell_count_used_for": "the number of cells Waddington-OT returns and "
-                                                  "the fixed permutation of the cells, as in the paper"}},
+                   "heldout_cell_count_used_for": "the fixed permutation of the cells, as in the paper",
+                   **({"waddington_ot_reference": {
+                       "computed_for": wot_done,
+                       "highly_variable_genes_chosen_on": anchors if wot_done else None,
+                       "transport_map_computed_on": ("the two flanking training time points"
+                                                     if wot_done else None),
+                       "heldout_cell_count_used_for": "the number of cells it returns, as in the paper"}}
+                      if want_wot else {})}},
               open(P["chosen"], "w"), indent=1)
     return final
 

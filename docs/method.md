@@ -228,6 +228,6 @@ encoder, adapter and decoder. It is an internal reference, not a published metho
 | Stage 1 | `celllapse/paper/stack_pipeline.py`, `stage_train` |
 | Stage 2 | `celllapse/stack_pipeline.py`, `stage_sde` (the engine's loop restricted to adjacent days, as `celllapse/paper/interp_train_r1.py` does) |
 | Checkpoint | `celllapse/stack_pipeline.py`, `_final_ckpt` (last step) |
-| Held-out check | `celllapse/stack_pipeline.py`, `stage_validate`; the distance in `celllapse/heldout_scoring.py`; Waddington-OT in `celllapse/wot_reference.py` |
+| Held-out check | `celllapse/stack_pipeline.py`, `stage_validate`; the distance in `celllapse/heldout_scoring.py`; the optional Waddington-OT row in `celllapse/wot_reference.py` |
 | Generation | `celllapse/generate_cells.py`; start-day rule in `celllapse/stack_pipeline.py`, `_start_anchor` |
 | Encoding | `celllapse/stack_pipeline.py`, `_encode_modeC` |

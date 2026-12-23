@@ -1,4 +1,4 @@
-"""The published reference for a held-out time point: Waddington-OT.
+"""An optional reference row for a held-out time point: Waddington-OT.
 
 Waddington-OT (Schiebinger et al., Cell 2019) pairs the measured cells of the two flanking
 training time points by optimal transport and moves each pair along a straight line to the

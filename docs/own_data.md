@@ -185,7 +185,7 @@ Five stages run in order, and `--only` runs a subset, for example `--only valida
 | `encode` | Chooses the output genes on the training cells and encodes every cell with the frozen encoder, in the paper's sets. | `cache/stack_emb.npy`, `cache/counts.npy`, `cache/meta.csv` (time point and barcode of every cell), `cache/genes.json` |
 | `train` | Trains the adapter and the count decoder on training cells only, 40,000 steps. | `runs/adapter_decoder.pt` |
 | `sde` | Trains the latent SDE between adjacent training time points, 40,000 steps. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
-| `validate` | Generates the cells of each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores them as the paper does, beside Waddington-OT (step 6). Chooses nothing. | `runs/chosen.json` |
+| `validate` | Generates the cells of each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores them as the paper does (step 6). Chooses nothing. | `runs/chosen.json` |
 | `predict` | The mean profile of each generated cell at each requested time and at each held-out time point. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv`, `results/per_gene_heldout_error.csv` |
 
 `generate_cells.py` then writes the cells themselves; see step 7.
@@ -198,22 +198,16 @@ far they are from the cells sequenced there: the **Wasserstein-1 distance** betw
 populations in 50 principal components fitted on the training time points only, on
 log(1 + counts per 10,000) over the output genes, with 1,000 cells per side and 20 draws
 (`celllapse/heldout_scoring.py`; fed the paper's archived cells it returns the paper's archived
-numbers). Lower is closer. Four populations are scored against the same measured cells:
+numbers). Lower is closer. Three populations are scored against the same measured cells:
 
 | Row | What it is | How to read it |
 |---|---|---|
 | `CellLapse` | The generated cells: one per measured start cell, every cell with the same weight, no cell-type labels (the row `CellLapse_without_composition` of the paper's scorer). | The number you are checking. |
-| `Waddington-OT` | The published reference (Schiebinger et al., 2019). It pairs the measured cells of the two flanking training time points by optimal transport and moves each pair along a straight line. Run with the official `wot` package and its defaults, as in the paper (`celllapse/wot_reference.py`). | If it is closer than CellLapse, pairing the two flanking samples already describes this time point at least as well as the model. |
 | `start time point, measured cells unchanged` | All measured cells of the time point the generation started from, left as they are. | A control. If CellLapse is not closer than this, generating bought nothing over the start cells on this distance. |
 | `measured, other half` | The other half of the cells measured at the held-out time point. | An empirical floor: the distance between two samples of the same population. A method is not expected to go below it. |
 
-There is no pass mark. The stage states which of CellLapse and Waddington-OT is closer, and
-`runs/chosen.json` holds every number with its standard deviation over draws, the number of
-cells per side and a record of which cells entered which fit. When the two flanking
-samples are close in time, pairing their measured cells can already be a sufficient estimate of
-the time point between them, as the paper reports for its two organoid courses. What CellLapse
-adds is generated cells that are tied to measured start cells, so that outcomes can be grouped
-by starting population, and an estimate at any requested time.
+There is no pass mark. `runs/chosen.json` holds every number with its standard deviation over
+draws, the number of cells per side and a record of which cells entered which fit.
 
 Three things change the numbers and are printed when they apply. When the held-out
 time point has fewer than 2,000 cells, or its start time point fewer than 1,000, fewer cells per
@@ -224,10 +218,19 @@ directions of variation among the training cells (few genes, few cells) give few
 components. The cells are generated on the CPU, as for the paper, so the check scores exactly
 the cells `generate_cells.py` writes.
 
-Waddington-OT needs the `wot` package, which `requirements-train.txt` installs. Without it, or
-if it fails on your data, the other three rows are still printed and the reference is reported
-as not computed, with the reason. It holds the two flanking time points as dense matrices and
-a cells-by-cells transport map: with flanking time points of 9,456 and 5,692 cells over 14,160
+**Optional: a row for Waddington-OT.** Waddington-OT (Schiebinger et al., 2019) is a reference
+tool of a different kind. It trains no model: it pairs the measured cells of the two flanking
+training time points by optimal transport and returns profiles interpolated along the straight
+line between the paired cells, so it needs a sequenced sample on both sides of the time point. The paper lists it as a
+reference tool, not among the generative models it compares. Setting
+`waddington_ot_reference: true` in the config adds it as a further row, run with the official
+`wot` package and its defaults as in the paper (`celllapse/wot_reference.py`; install with
+`pip install wot==1.0.8.post2 POT==0.9.7.post1`). When the two flanking samples are close in
+time, pairing their measured cells can already be a sufficient estimate of the time point
+between them, as the paper reports for its two organoid courses. Without the package, or if it
+fails on your data, the three rows above are still printed and the reference is reported as not
+computed, with the reason. It holds the two flanking time points as dense matrices and a
+cells-by-cells transport map: with flanking time points of 9,456 and 5,692 cells over 14,160
 genes (a withheld day of the paper's inner ear course) the peak was about 10 GB of memory.
 
 For the other read-outs of the paper (per-gene detection and variance, cell composition,
@@ -304,7 +307,7 @@ chose the output genes on all cells including held-out ones, and generated every
 earliest time point with 600 cells. `generate_cells.py` rounded its main output. Its held-out
 check compared mean expression with a straight line between the means of the two flanking time
 points and applied a correlation threshold; the check now scores the generated cells by the
-Wasserstein-1 distance of the paper, beside Waddington-OT (step 6). All of these now follow the
+Wasserstein-1 distance of the paper (step 6). All of these now follow the
 paper. A run directory made with the old version should be discarded and rerun;
 old configs still load (`lognorm_layer` is ignored, `predict_t` keeps its meaning as a fraction
 of the way from the first to the last time point).

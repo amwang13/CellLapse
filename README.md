@@ -118,8 +118,7 @@ meaningless.
 
 The config it writes holds out one time point in the middle of the course, so the first run
 ends with a check: the generated cells of that time point are compared with the measured ones by
-the Wasserstein-1 distance of the paper, beside the published reference Waddington-OT (when
-the optional `wot` package is installed), a no-change control and the measured floor
+the Wasserstein-1 distance of the paper, beside a no-change control and the measured floor
 ([how to read it](docs/own_data.md)). After reading it,
 train again on every sequenced time point (`validate_on: []`) and generate from that model. The paper trains three seeds (42, 43, 44).
 
