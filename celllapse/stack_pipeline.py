@@ -1,45 +1,45 @@
 #!/usr/bin/env python
 """
-Stack-BASCOT time-course pipeline: train on YOUR data, then predict unobserved time points.
+CellLapse time-course pipeline: train on YOUR data, then generate time points you did not sequence.
 
-This is the Stack model -- frozen Stack-Large base encoder, not Squidiff:
+    your cells (RAW COUNTS)
+        |  Stack-Large encoder, FROZEN (bc_large.ckpt, 217M parameters)   [stage: encode]
+        v
+    1,600-D embedding
+        |  adapter  1,600 -> 60                                           [stage: train]
+        v
+    60-D latent  ----  latent SDE between ADJACENT sequenced time points   [stage: sde]
+        |  zero-inflated log-normal (ZILN) count decoder
+        v
+    generated cells at any time between your first and last time point   [stage: predict]
 
-    your cells (log-normalised)
-        |  Stack-Large base, FROZEN (bc_large.ckpt, 217M params)   [stage: encode]
-        v
-    1600-D embedding
-        |  adapter  1600 -> 60                                     [stage: train]
-        v
-    60-D latent  ----  BellSDE, integrated over continuous time    [stage: sde]
-        |  ZILN decoder (zero-inflated log-normal), trained on RAW COUNTS
-        v
-    predicted cells at any time you ask for                        [stage: predict]
+Only the adapter, the SDE and the count decoder are trained on your data.
 
-Only the adapter, the SDE and the ZILN decoder are trained on your data. The base
-encoder is never touched, which is the part that transfers across systems.
+THIS FILE RUNS THE RECIPE OF THE PAPER. Every default below is the setting the paper used:
+
+    encode    raw counts go to the encoder (it applies log1p itself). Cells of the first and last
+              time point are embedded in sets of 128 + 128; cells of every other time point in sets
+              of 64 first + 64 last + 128 of their own. A time point you hold out therefore never
+              shares an encoder context with another interior time point.
+    train     adapter + decoder, 40,000 steps.
+    sde       40,000 steps, on pairs of ADJACENT training time points only.
+    validate  the checkpoint at the last step is used. Held-out time points are scored with it and
+              are never used to choose anything.
+    predict   each requested time is generated from the measured cells of the nearest PRECEDING
+              training time point (up to 6,000 cells).
 
 Usage:
     python stack_pipeline.py --make_config              # write a template, then edit it
     python stack_pipeline.py --config my.yaml           # run everything
     python stack_pipeline.py --config my.yaml --only validate,predict
+    python generate_cells.py --config my.yaml           # the generated cells, as counts with zeros
 
-WHAT DECIDES WHETHER YOUR DATA WORKS
-The SDE is trained on ANCHOR time points: every ordered pair of anchors becomes a
-transport problem (anchor_i -> anchor_j for t_j > t_i), solved with Sinkhorn optimal
-transport in the 60-D latent. Time points you do NOT list as anchors are never seen in
-training, so they are the only honest test of an interpolated or forecast day.
+The first and the last sequenced time point must both be training time points: the model fills in
+between sequenced days and does not go past them.
 
-    2 anchors            -> trainable. With no spare sequenced day, NOT verifiable.
-    2 anchors + 1 spare  -> trainable and verifiable. Minimum usable configuration.
-    3+ anchors           -> more constraints on the path; keep at least one day spare.
-
-A NOTE ON TRAINING LENGTH, FROM OUR OWN RUNS
-Longer is not always better and the direction flips by dataset: on the organoid data a
-long budget (adapter 40k + SDE 30k) improved forward prediction by +0.065, but on the
-4-day differentiation data the same budget OVERFIT and cost -0.11 on the held-out day
-versus the short budget (adapter 6k + SDE 2k). This pipeline therefore checkpoints the
-SDE as it trains and picks the checkpoint with the best held-out score, rather than
-trusting the last one. Set the budget generously and let validation choose.
+celllapse/paper/stack_pipeline.py is the byte-identical file the paper's own scripts
+(interp_train_r1.py, interp_score2.py) import and check by md5. This file differs from it only in
+that the paper's settings, which those scripts apply from outside, are built in here.
 """
 import argparse
 import json
@@ -47,60 +47,79 @@ import os
 import sys
 import time
 
+import hashlib
+import importlib.util
+
 import numpy as np
 import torch as th
-import torch.nn as nn
 from torch.optim import AdamW
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STACK_DIM = 1600
-Z_DIM = 60
+
+# ----------------------------------------------------------- the paper's engine
+# The model, its losses, the adapter/decoder training loop, the integrator and the two decoders
+# are NOT re-implemented here. They are imported from celllapse/paper/stack_pipeline.py, the file
+# every result in the paper was produced with, and its md5 is checked on import. What this file
+# adds is what the paper's own scripts apply around that engine: the encoding, the adjacent-pair
+# rule for the SDE, the fixed last checkpoint, and generation from the nearest preceding day.
+PIPE_MD5 = "1d38dbc85d1a0b66d19dae3936f8f05d"
+_ENGINE = os.path.join(HERE, "paper", "stack_pipeline.py")
+if hashlib.md5(open(_ENGINE, "rb").read()).hexdigest() != PIPE_MD5:
+    raise SystemExit(f"ERROR: {_ENGINE} is not the file the paper used (md5 mismatch). "
+                     f"Restore it from the repository; do not edit it.")
+_spec = importlib.util.spec_from_file_location("celllapse_paper_engine", _ENGINE)
+engine = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(engine)
+
+STACK_DIM, Z_DIM, DECODE_CLAMP = engine.STACK_DIM, engine.Z_DIM, engine.DECODE_CLAMP
+log, paths, _dev = engine.log, engine.paths, engine._dev
+Adapter, BellSDE, integrate = engine.Adapter, engine.BellSDE, engine.integrate
+ziln_sample, ziln_mean = engine.ziln_sample, engine.ziln_mean
+_load_cache, stage_train, _load_adapter = engine._load_cache, engine.stage_train, engine._load_adapter
+_sde_ckpts, _load_sde, _predict_at = engine._sde_ckpts, engine._load_sde, engine._predict_at
 
 TEMPLATE = """\
 # ---------------------------------------------------------------------------
-# Stack-BASCOT time-course config.
+# CellLapse time-course config.
 #   python stack_pipeline.py --config this_file.yaml
+# Every default in the last block is the setting used in the paper.
 # ---------------------------------------------------------------------------
 
 # ===== YOU MUST FILL THESE =================================================
 
 input_h5ad: /path/to/your_data.h5ad
 
-# The ZILN decoder is a count model: it is trained on RAW COUNTS, while the Stack
-# base encoder needs LOG-NORMALISED input. Both must exist in the object.
-#   counts_layer:  layer holding integer counts; use "X" if .X is counts
-#   lognorm_layer: layer holding log1p(CP10K); use "X" if .X is log-normalised
-# If you only have one of the two, say so -- do not point both at the same thing.
+# Raw integer counts. They feed both the frozen encoder (which applies log1p itself)
+# and the count decoder. Use "X" if .X holds the counts.
 counts_layer: counts
-lognorm_layer: X
 
 time_column: day          # obs column holding the time point label
 
-# Every sequenced time point with its REAL time, in any consistent unit.
-# Uneven spacing is handled: these are mapped onto t in [0,1] proportionally.
-# D0/D3/D14/D21 becomes t = 0 / 0.143 / 0.667 / 1, NOT 0 / 0.33 / 0.67 / 1.
+# Every sequenced time point with its REAL time since the start of the protocol, in
+# any one unit (days, weeks). Times must be >= 0. Model time is real time divided by
+# the last time, so D0/D3/D14/D21 becomes t = 0 / 0.143 / 0.667 / 1.
 time_points:
   D0: 0
   D7: 7
   D14: 14
   D21: 21
 
-# Which time points TRAIN the SDE. Every ordered pair of these becomes a transport
-# problem. Needs at least 2. More anchors constrain the path more tightly.
-anchor_days: [D0, D21]
+# Time points the model is TRAINED on. The first and the last time point must be here.
+# The SDE is trained between each pair of neighbouring training time points.
+anchor_days: [D0, D14, D21]
 
-# Sequenced time points held out of training, used to score the model. These are
-# your only evidence. Must not appear in anchor_days.
-validate_on: [D7, D14]
+# Sequenced time points held out of training and used only to score the model.
+# Must not appear in anchor_days. [] = every sequenced time point is trained on.
+validate_on: [D7]
 
-# What to generate after validation passes. Either day labels, or raw t values in
-# [0,1], or both. Days not in time_points are fine -- that is the point.
-predict_days: [D7, D14]
-predict_t: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+# What to generate. Sequenced labels, and/or real times in the unit of time_points.
+# Times between sequenced time points are the point of the method.
+predict_days: [D7]
+predict_times: [3, 5, 10, 17]
 
 output_dir: ./run_mydata
 
-# ===== FROZEN BASE ==========================================================
+# ===== FROZEN ENCODER =======================================================
 # Run  python fetch_base.py  once; it downloads arcinstitute/Stack-Large from
 # HuggingFace (2.6 GB) into ./Stack-Large and these two defaults then resolve.
 # Relative paths are resolved against THIS FILE's directory, not your cwd.
@@ -108,36 +127,25 @@ output_dir: ./run_mydata
 stack_ckpt: ./Stack-Large/bc_large.ckpt
 stack_genes: ./Stack-Large/basecount_1000per_15000max.pkl
 
-# ===== DEFAULTS - change only if you have a reason ==========================
+# ===== DEFAULTS = THE PAPER'S SETTINGS. Change only if you have a reason =====
 
-cells_per_timepoint: 2000   # subsampled per time point; >=500 real cells recommended
-
-# Gene filter. The ZILN decoder has one output per gene, so an unfiltered object with
-# ~34k genes gives a ~51M-parameter head that trains slowly for no benefit: most of those
-# genes are detected in almost no cells and contribute nothing but a near-constant zero.
-# Keep genes detected in at least this fraction of the sampled cells. 0 disables.
-min_frac_cells_expressed: 0.01
+cells_per_timepoint: 0      # 0 = use every cell (paper). N > 0 subsamples N cells per time point
+min_frac_cells_expressed: 0.01   # output genes: detected in >= 1% of the training cells
 max_genes: 0                # 0 = no cap; otherwise keep the top N by detection rate
-adapter_steps: 20000        # 6000 = our short budget, 40000 = our long budget
-sde_steps: 10000            # 2000 = short, 30000 = long
-sde_save_every: 2000        # every checkpoint is scored on validate_on
+adapter_steps: 40000        # adapter + decoder
+sde_steps: 40000            # latent SDE, adjacent training time points
+sde_save_every: 2000
 adapter_batch: 256
 sde_batch: 128
-sde_int_steps: 80           # Euler steps per integration
+sde_int_steps: 80           # Euler-Maruyama steps per integration
 lr: 0.001
-seed: 42
-encode_batch_size: 1        # Stack-Large extract_embeddings batch size
-n_cells_predict: 600
+seed: 42                    # the paper trains seeds 42, 43 and 44 and reports all three
+n_cells_predict: 6000       # start cells per generated time (all cells of the start day if fewer)
+score_all_checkpoints: false   # true: also print the held-out score of every saved checkpoint (never used to select)
 
 pass_threshold: 0.80        # held-out Pearson at or above this: usable
 warn_threshold: 0.60        # between: trends only. below: do not use
 """
-
-
-def log(msg, f=None):
-    print(msg, flush=True)
-    if f is not None:
-        f.write(msg + "\n"); f.flush()
 
 
 # --------------------------------------------------------------------- config
@@ -154,8 +162,9 @@ def load_config(path):
     for k in ("input_h5ad", "stack_ckpt", "stack_genes", "ziln_dir", "output_dir"):
         if isinstance(cfg.get(k), str):
             cfg[k] = _res(cfg[k])
-    cfg.setdefault("ziln_dir", os.path.join(HERE, "models"))
-    need = ["input_h5ad", "counts_layer", "lognorm_layer", "time_column",
+    cfg.setdefault("ziln_dir", HERE if os.path.exists(os.path.join(HERE, "ziln_calib_model.py"))
+                   else os.path.join(HERE, "models"))
+    need = ["input_h5ad", "counts_layer", "time_column",
             "time_points", "anchor_days", "validate_on", "output_dir",
             "stack_ckpt", "stack_genes"]
     missing = [k for k in need if k not in cfg or cfg[k] in (None, "")]
@@ -168,8 +177,14 @@ def load_config(path):
     lo, hi = float(tp[order[0]]), float(tp[order[-1]])
     if hi == lo:
         raise SystemExit("ERROR: first and last time_points have the same time value")
+    if lo < 0:
+        raise SystemExit("ERROR: time_points must be >= 0 -- give each time point its real time "
+                         "since the start of the protocol.")
+    # Model time is real time divided by the last time, as in the paper (day / last day).
+    # With a first time point at 0 this is the usual [0, 1] scaling.
     cfg["_order"] = order
-    cfg["_t"] = {k: (float(tp[k]) - lo) / (hi - lo) for k in order}
+    cfg["_t"] = {k: float(tp[k]) / hi for k in order}
+    cfg["_tmin"], cfg["_tmax"] = lo, hi
     anc = cfg["anchor_days"]
     if len(anc) < 2:
         raise SystemExit("ERROR: anchor_days needs at least 2 time points -- the SDE is "
@@ -177,6 +192,15 @@ def load_config(path):
     unknown = [a for a in anc if a not in tp]
     if unknown:
         raise SystemExit(f"ERROR: anchor_days has labels not in time_points: {unknown}")
+    # training time points in time order, whatever order the config lists them in
+    anc = cfg["anchor_days"] = sorted(dict.fromkeys(anc), key=lambda k: float(tp[k]))
+    ends = [e for e in (order[0], order[-1]) if e not in anc]
+    if ends:
+        raise SystemExit(
+            f"ERROR: {ends} is the first or last sequenced time point and is not in anchor_days. "
+            f"CellLapse fills in between sequenced time points and does not extrapolate, and the "
+            f"encoder uses the first and last time point as context for every other one. Train on "
+            f"both ends and hold out a time point in between.")
     overlap = [v for v in cfg["validate_on"] if v in anc]
     if overlap:
         raise SystemExit(
@@ -187,20 +211,21 @@ def load_config(path):
     unknown = [v for v in cfg["validate_on"] if v not in tp]
     if unknown:
         raise SystemExit(f"ERROR: validate_on has labels not in time_points: {unknown}")
-    if cfg["counts_layer"] == cfg["lognorm_layer"]:
-        raise SystemExit(
-            f"ERROR: counts_layer and lognorm_layer both point at '{cfg['counts_layer']}'. "
-            f"The ZILN decoder needs raw counts and the Stack encoder needs log-normalised "
-            f"values; they cannot be the same array.")
-    for k, v in [("cells_per_timepoint", 2000), ("adapter_steps", 20000),
-                 ("sde_steps", 10000), ("sde_save_every", 2000),
+    if cfg.get("lognorm_layer") not in (None, ""):
+        print("NOTE: lognorm_layer is no longer used. The encoder is given the raw counts of "
+              "counts_layer, as in the paper; it applies log1p itself.", flush=True)
+    for k, v in [("cells_per_timepoint", 0), ("adapter_steps", 40000),
+                 ("sde_steps", 40000), ("sde_save_every", 2000),
                  ("adapter_batch", 256), ("sde_batch", 128), ("sde_int_steps", 80),
                  ("lr", 1e-3), ("seed", 42), ("encode_batch_size", 1),
-                 ("n_cells_predict", 600), ("pass_threshold", 0.80),
+                 ("n_cells_predict", 6000), ("pass_threshold", 0.80),
+                 ("score_all_checkpoints", False), ("predict_times", []),
                  ("min_frac_cells_expressed", 0.01), ("max_genes", 0),
                  ("warn_threshold", 0.60), ("predict_days", []),
-                 ("predict_t", [i / 10 for i in range(11)])]:
+                 ("predict_t", [])]:
         cfg.setdefault(k, v)
+    if not (cfg["predict_days"] or cfg["predict_times"] or cfg["predict_t"]):
+        cfg["predict_t"] = [i / 10 for i in range(11)]
     for p in ("stack_ckpt", "stack_genes"):
         if not os.path.exists(cfg[p]):
             raise SystemExit(
@@ -211,205 +236,133 @@ def load_config(path):
                 f"./Stack-Large next to this package.")
     if not os.path.exists(os.path.join(cfg["ziln_dir"], "ziln_calib_model.py")):
         raise SystemExit(f"ERROR: ziln_calib_model.py not found in ziln_dir={cfg['ziln_dir']}. "
-                         f"It ships inside this package under models/ -- leave ziln_dir unset "
-                         f"unless you moved it.")
+                         f"It ships next to this file -- leave ziln_dir unset unless you moved it.")
     return cfg
 
 
-def paths(cfg):
-    o = cfg["output_dir"]
-    return {"root": o, "cache": os.path.join(o, "cache"), "runs": os.path.join(o, "runs"),
-            "results": os.path.join(o, "results"),
-            "emb": os.path.join(o, "cache", "stack_emb.npy"),
-            "counts": os.path.join(o, "cache", "counts.npy"),
-            "meta": os.path.join(o, "cache", "meta.csv"),
-            "genes": os.path.join(o, "cache", "genes.json"),
-            "adapter": os.path.join(o, "runs", "adapter_decoder.pt"),
-            "sde_dir": os.path.join(o, "runs", "sde"),
-            "chosen": os.path.join(o, "runs", "chosen.json")}
-
-
-def _dev():
-    return th.device("cuda" if th.cuda.is_available() else "cpu")
-
-
-# ------------------------------------------------------------------ the model
-class Adapter(nn.Module):
-    def __init__(self, in_dim=STACK_DIM, z_dim=Z_DIM, hidden=512, depth=2):
-        super().__init__()
-        self.norm = nn.LayerNorm(in_dim)
-        layers, prev = [], in_dim
-        for _ in range(depth):
-            layers += [nn.Linear(prev, hidden), nn.SiLU(), nn.Dropout(0.1)]
-            prev = hidden
-        layers += [nn.Linear(prev, z_dim)]
-        self.net = nn.Sequential(*layers)
-
-    def forward(self, x):
-        return self.net(self.norm(x))
-
-
-def sinusoidal_t_embed(t, dim):
-    half = dim // 2
-    freqs = th.exp(-np.log(10000) * th.arange(half, device=t.device) / half)
-    args = t.unsqueeze(-1) * freqs.unsqueeze(0)
-    return th.cat([th.sin(args), th.cos(args)], dim=-1)
-
-
-class BellSDE(nn.Module):
-    """Latent SDE with a bell-shaped noise envelope over the anchor span.
-
-    sigma is largest in the middle of the anchor span and vanishes at its ends, so the
-    endpoints stay pinned to the measured distributions while the path between them is
-    free to bow away from a straight line. In our data the measured midpoint sits 113%
-    of the endpoint-to-endpoint distance away from the straight interpolant and nearly
-    orthogonal to it, which is why a straight path is the wrong prior.
-    """
-    sde_type = "ito"
-    noise_type = "diagonal"
-
-    def __init__(self, dim, t_lo, t_hi, t_dim=64, drift_hidden=256, diff_hidden=64,
-                 sigma_min=1e-3, sigma_max=2.0):
-        super().__init__()
-        self.dim, self.t_dim = dim, t_dim
-        self.sigma_min, self.sigma_max = sigma_min, sigma_max
-        self.t_lo, self.t_hi = float(t_lo), float(t_hi)
-        self.drift = nn.Sequential(
-            nn.Linear(dim + t_dim, drift_hidden), nn.SiLU(),
-            nn.Linear(drift_hidden, drift_hidden), nn.SiLU(),
-            nn.Linear(drift_hidden, dim))
-        self.diff_net = nn.Sequential(
-            nn.Linear(dim + t_dim, diff_hidden), nn.SiLU(),
-            nn.Linear(diff_hidden, diff_hidden), nn.SiLU(),
-            nn.Linear(diff_hidden, dim))
-
-    def f(self, t, z):
-        t_b = t.expand(z.size(0)) if t.dim() == 0 else t
-        return self.drift(th.cat([z, sinusoidal_t_embed(t_b, self.t_dim)], dim=-1))
-
-    def g(self, t, z):
-        t_b = t.expand(z.size(0)) if t.dim() == 0 else t
-        raw = self.diff_net(th.cat([z, sinusoidal_t_embed(t_b, self.t_dim)], dim=-1))
-        base = self.sigma_min + (self.sigma_max - self.sigma_min) * th.sigmoid(raw)
-        center = 0.5 * (self.t_lo + self.t_hi)
-        width = self.t_hi - self.t_lo
-        bell_arg = ((t_b - center) / max(width, 1e-3)).clamp(-3, 3)
-        return base * th.exp(-0.5 * bell_arg.pow(2)).unsqueeze(-1)
-
-
-def integrate(sde, z0, t_start, t_end, n_steps=80):
-    import torchsde
-    if abs(t_end - t_start) < 1e-6:
-        return z0
-    ts = th.linspace(t_start, t_end, n_steps, device=z0.device)
-    return torchsde.sdeint(sde, z0, ts, method="euler",
-                           dt=(t_end - t_start) / n_steps)[-1]
-
-
-# Upper clamp of the decoded expression value. This decoder is trained on RAW COUNTS, and the
-# canonical raw-count script (113_nicole_CTRL_pilot_long_train.py) clamps at 200. The value 50
-# in pertime/stack_wt.py belongs to the log-normalised-expression decoder; on raw counts it
-# truncates the most highly expressed genes (those above 50 counts per cell).
-DECODE_CLAMP = 200
-
-
-def ziln_sample(decoder, z):
-    """Same as the canonical sampler. Do NOT re-derive this from memory: the return order is
-    (log_mu, log_sigma, logit_pi) and both clamps are load-bearing. The upper clamp is
-    DECODE_CLAMP (see its definition): 200 for a raw-count decoder, as in the canonical
-    raw-count script 113_nicole_CTRL_pilot_long_train.py."""
-    log_mu, log_sigma, logit_pi = decoder(z)
-    pi = th.sigmoid(logit_pi).clamp(1e-9, 1 - 1e-9)
-    zero_mask = th.bernoulli(pi)
-    sigma = log_sigma.clamp(-3, 3).exp()
-    return (log_mu + sigma * th.randn_like(log_mu)).exp().clamp(0, DECODE_CLAMP) * (1 - zero_mask)
-
-
-def ziln_mean(decoder, z):
-    """Analytic mean of the zero-inflated log-normal: (1-pi) * exp(mu + sigma^2/2).
-    Lower variance than sampling once per cell; use this when you want the expected
-    profile rather than a simulated population."""
-    log_mu, log_sigma, logit_pi = decoder(z)
-    pi = th.sigmoid(logit_pi).clamp(1e-9, 1 - 1e-9)
-    sigma = log_sigma.clamp(-3, 3).exp()
-    return (1 - pi) * (log_mu + 0.5 * sigma.pow(2)).exp().clamp(0, DECODE_CLAMP)
-
-
 # -------------------------------------------------------------------- encode
-def stage_encode(cfg, P, lf):
+ENCODE_SEED = 42      # fixed, as in the paper: one encoding serves every training seed
+
+
+def _encode_modeC(cfg, X, var_names, lab, P, lf):
+    """Stack-Large embeddings with end-day-only context ("Mode C" of the paper, encode_modeC.py).
+
+    Cells of the first and last time point are embedded in sets of [128 first, 128 last]. Cells of
+    every other time point d are embedded in sets of [64 first, 64 last, 128 of d]. A cell that
+    falls into more than one set gets the average of its embeddings. Interior time points never
+    share an encoder context with one another, so one encoding is valid whichever interior time
+    point is held out. Input is raw counts; the encoder applies log1p itself. The model is loaded
+    once."""
     import anndata as ad
     import pandas as pd
+    from stack.cli.embedding import _load_model, _resolve_device
+    dev = "cuda" if th.cuda.is_available() else "cpu"
+    model = _load_model(cfg["stack_ckpt"], _resolve_device(dev))
+    n = X.shape[0]
+    adata = ad.AnnData(X=X, obs=pd.DataFrame(index=[f"c{i}" for i in range(n)]),
+                       var=pd.DataFrame(index=pd.Index(list(var_names))))
+    tmp = os.path.join(P["cache"], f"_stack_in_{os.getpid()}.h5ad")
+
+    def enc(rows):
+        assert len(rows) == 256
+        sub = adata[rows].copy(); sub.obs_names_make_unique()
+        sub.write_h5ad(tmp)
+        e, _ = model.get_latent_representation(
+            adata_path=tmp, genelist_path=cfg["stack_genes"], gene_name_col=None,
+            batch_size=cfg["encode_batch_size"], show_progress=False, num_workers=2,
+            random_state=0)
+        os.remove(tmp)
+        e = np.asarray(e, np.float32)
+        assert e.shape[0] == 256, e.shape
+        return e
+
+    def take(order, start, k):
+        m = len(order); s_ = order[start % m: start % m + k]
+        while len(s_) < k:
+            s_ = np.concatenate([s_, order[:k - len(s_)]])
+        return s_
+
+    first, last = cfg["_order"][0], cfg["_order"][-1]
+    pf, pl = np.where(lab == first)[0], np.where(lab == last)[0]
+    rng = np.random.default_rng(ENCODE_SEED)
+    E, cnt, t0 = None, np.zeros(n, np.int32), time.time()
+
+    def add(rows, e):
+        nonlocal E
+        if E is None:
+            E = np.zeros((n, e.shape[1]), np.float32)
+        np.add.at(E, rows, e); np.add.at(cnt, rows, 1)
+
+    fo, lo = rng.permutation(len(pf)), rng.permutation(len(pl))
+    for bi in range((max(len(pf), len(pl)) + 127) // 128):
+        fb, lb = pf[take(fo, bi * 128, 128)], pl[take(lo, bi * 128, 128)]
+        e = enc(np.concatenate([fb, lb])); add(fb, e[:128]); add(lb, e[128:])
+    log(f"  {first} ({len(pf)} cells) + {last} ({len(pl)} cells): {(time.time()-t0)/60:.1f} min", lf)
+    for d in cfg["_order"][1:-1]:
+        q = np.where(lab == d)[0]
+        qo = rng.permutation(len(q)); fo, lo = rng.permutation(len(pf)), rng.permutation(len(pl))
+        for bi in range((len(q) + 127) // 128):
+            sl = q[take(qo, bi * 128, 128)]
+            ctx = np.concatenate([pf[take(fo, bi * 64, 64)], pl[take(lo, bi * 64, 64)]])
+            e = enc(np.concatenate([ctx, sl])); add(sl, e[128:])
+        log(f"  {d} ({len(q)} cells): {(time.time()-t0)/60:.1f} min", lf)
+    assert cnt.min() >= 1 and np.isfinite(E).all()
+    return (E / cnt[:, None]).astype(np.float32)
+
+
+def stage_encode(cfg, P, lf):
+    import pandas as pd
     import scanpy as sc
-    log("\n=== ENCODE (frozen Stack-Large base) ===", lf)
+    import scipy.sparse as sps
+    log("\n=== ENCODE (frozen Stack-Large; raw counts; end-day context, as in the paper) ===", lf)
     a = sc.read_h5ad(cfg["input_h5ad"])
     col = cfg["time_column"]
     if col not in a.obs:
         raise SystemExit(f"ERROR: obs has no column '{col}'. Present: {list(a.obs.columns)[:20]}")
-    lab = a.obs[col].astype(str).values
-    miss = [w for w in cfg["_order"] if w not in set(lab)]
+    lab_all = a.obs[col].astype(str).values
+    miss = [w for w in cfg["_order"] if w not in set(lab_all)]
     if miss:
         raise SystemExit(f"ERROR: time_points {miss} absent from obs['{col}']. "
-                         f"Found: {sorted(set(lab))}")
-
-    def grab(which):
-        name = cfg[which]
-        if name == "X":
-            M = a.X
-        elif name in a.layers:
-            M = a.layers[name]
-        else:
-            raise SystemExit(f"ERROR: {which}='{name}' is neither 'X' nor a layer. "
-                             f"Layers present: {list(a.layers)}")
-        return M
-
-    Craw, Lraw = grab("counts_layer"), grab("lognorm_layer")
-    probe = Craw[:200]
+                         f"Found: {sorted(set(lab_all))}")
+    name = cfg["counts_layer"]
+    if name == "X":
+        M = a.X
+    elif name in a.layers:
+        M = a.layers[name]
+    else:
+        raise SystemExit(f"ERROR: counts_layer='{name}' is neither 'X' nor a layer. "
+                         f"Layers present: {list(a.layers)}")
+    probe = M[:200]
     probe = probe.toarray() if hasattr(probe, "toarray") else np.asarray(probe)
     frac_noninteger = float(np.mean(np.abs(probe - np.round(probe)) > 1e-6))
-    log(f"  counts_layer='{cfg['counts_layer']}': {100*frac_noninteger:.1f}% non-integer values", lf)
+    log(f"  counts_layer='{name}': {100*frac_noninteger:.1f}% non-integer values", lf)
     if frac_noninteger > 0.01:
-        log("  WARNING: that layer is not integer counts. SCT/scran residuals look like "
-            "counts but are not -- the ZILN decoder models counts and will be misfit. "
-            "Point counts_layer at the real integer matrix.", lf)
-    probe = Lraw[:200]
-    probe = probe.toarray() if hasattr(probe, "toarray") else np.asarray(probe)
-    log(f"  lognorm_layer='{cfg['lognorm_layer']}': max={float(probe.max()):.2f}", lf)
-    if float(probe.max()) > 50:
-        log("  WARNING: lognorm_layer max > 50 -- this looks like counts, not log1p(CP10K). "
-            "The Stack base expects log-normalised input.", lf)
+        raise SystemExit("ERROR: counts_layer is not integer counts. The encoder and the count "
+                         "decoder both take raw counts; normalised, scaled or SCT values will "
+                         "not do. Point counts_layer at the raw integer matrix.")
 
     rng = np.random.RandomState(cfg["seed"])
     keep = []
     for w in cfg["_order"]:
-        idx = np.where(lab == w)[0]
+        idx = np.where(lab_all == w)[0]
         if len(idx) < 500:
-            log(f"  WARNING: {w} has only {len(idx)} cells (<500); subsampling is with "
-                f"replacement so its training cells will be largely duplicated.", lf)
-        keep.append(rng.choice(idx, min(cfg["cells_per_timepoint"], len(idx) * 4),
-                               replace=len(idx) < cfg["cells_per_timepoint"]))
+            log(f"  WARNING: {w} has only {len(idx)} cells (<500).", lf)
+        cpt = int(cfg["cells_per_timepoint"])
+        keep.append(np.sort(rng.choice(idx, cpt, replace=False)) if 0 < cpt < len(idx) else idx)
     keep = np.concatenate(keep)
-    sub = a[keep].copy()
-    sub.obs_names_make_unique()
-    genes = sorted(map(str, sub.var_names))
-    sub = sub[:, genes].copy()
+    lab = lab_all[keep]
+    X = sps.csr_matrix(M[keep]).astype(np.float32)
+    var_names = [str(g) for g in a.var_names]
+    log("  cells used: " + ", ".join(f"{w} {int((lab == w).sum())}" for w in cfg["_order"]), lf)
 
-    # Column indices of `genes` in the ORIGINAL object. Every matrix pulled out below is
-    # indexed with these so counts, the encoder input and genes.json stay the same width.
-    # Getting this wrong stays silent until the final stage: the decoder gets built from
-    # the unfiltered counts width while genes.json holds the filtered list, and predict
-    # dies assembling the output object after hours of training.
-    pos = {g: i for i, g in enumerate(map(str, a.var_names))}
-    gi = [pos[g] for g in genes]
-
-    # drop genes detected in almost no cells: they cost decoder parameters and training
-    # time while carrying no signal
-    Cf = grab("counts_layer")[keep]
-    Cf = Cf.toarray() if hasattr(Cf, "toarray") else np.asarray(Cf)
-    Cf = np.asarray(Cf, dtype=np.float32)
-    # `genes` is sorted by name and this matrix is in the object's own column order, so it
-    # is reindexed whether or not the two widths agree.
-    Cf = Cf[:, gi]
-    det = (Cf > 0).mean(0)
+    # Output gene set: genes detected in at least min_frac_cells_expressed of the TRAINING cells.
+    # Cells of held-out time points do not enter the rule. Genes are stored in sorted order.
+    train = np.isin(lab, cfg["anchor_days"])
+    det_all = np.asarray((X[train] > 0).mean(0)).ravel()
+    genes = sorted(var_names)
+    pos = {g: i for i, g in enumerate(var_names)}
+    gi = np.array([pos[g] for g in genes])
+    det = det_all[gi]
     n0 = len(genes)
     sel = np.ones(n0, dtype=bool)
     if cfg["min_frac_cells_expressed"] > 0:
@@ -417,136 +370,45 @@ def stage_encode(cfg, P, lf):
     if cfg["max_genes"] and int(sel.sum()) > cfg["max_genes"]:
         cut = np.sort(det[sel])[::-1][cfg["max_genes"] - 1]
         sel &= det >= cut
-    if int(sel.sum()) < 200:
-        log(f"  WARNING: the gene filter left only {int(sel.sum())} genes; relaxing "
-            f"min_frac_cells_expressed may be needed.", lf)
     if int(sel.sum()) == 0:
         raise SystemExit("ERROR: the gene filter removed every gene. Lower "
                          "min_frac_cells_expressed.")
+    if int(sel.sum()) < 200:
+        log(f"  WARNING: the gene filter left only {int(sel.sum())} genes.", lf)
     genes = [g for g, k in zip(genes, sel) if k]
-    gi = [pos[g] for g in genes]
-    sub = sub[:, genes].copy()
-    log(f"  gene filter: {n0} -> {len(genes)} genes "
-        f"(detected in >= {100*cfg['min_frac_cells_expressed']:.1f}% of sampled cells). "
-        f"The ZILN decoder has one output per gene, so this sets training cost.", lf)
-    log(f"  encoding {sub.shape[0]} cells x {sub.shape[1]} genes", lf)
+    gi = gi[sel]
+    log(f"  output genes: {n0} -> {len(genes)} (detected in >= "
+        f"{100*cfg['min_frac_cells_expressed']:.1f}% of the {int(train.sum())} training cells)", lf)
 
-    # one joint call: extract_embeddings reloads the 217M-parameter checkpoint on every
-    # invocation, so calling it per time point both wastes an hour and leaks GPU memory
-    enc_in = sub.copy()
-    if cfg["lognorm_layer"] != "X":
-        enc_in.X = grab("lognorm_layer")[keep][:, gi]
-    enc_in.var.index.name = None
     os.makedirs(P["cache"], exist_ok=True)
-    tmp = os.path.join(P["cache"], "_stack_in.h5ad")
-    enc_in.write_h5ad(tmp)
-    from stack.cli.embedding import extract_embeddings
+    log(f"  encoding {X.shape[0]} cells x {X.shape[1]} genes (all genes of the object)", lf)
     t0 = time.time()
-    emb, _ = extract_embeddings(
-        checkpoint_path=cfg["stack_ckpt"], adata_path=tmp,
-        genelist_path=cfg["stack_genes"], gene_name_col=None,
-        batch_size=cfg["encode_batch_size"], num_workers=2,
-        random_seed=cfg["seed"], max_samples=None,
-        device=("cuda" if th.cuda.is_available() else "cpu"), show_progress=False)
-    emb = np.asarray(emb, dtype=np.float32)
+    emb = _encode_modeC(cfg, X, var_names, lab, P, lf)
     log(f"  embeddings {emb.shape} in {(time.time()-t0)/60:.1f} min", lf)
     if emb.shape[1] != STACK_DIM:
         log(f"  NOTE: embedding width {emb.shape[1]} != expected {STACK_DIM}; the adapter "
             f"will be built to match the data.", lf)
-    C = grab("counts_layer")[keep]
-    C = C.toarray() if hasattr(C, "toarray") else np.asarray(C)
-    C = np.asarray(C, dtype=np.float32)
-    C = C[:, gi]
+    C = np.asarray(X[:, gi].toarray(), dtype=np.float32)
     assert C.shape[1] == len(genes), (C.shape, len(genes))
     np.save(P["emb"], emb)
     np.save(P["counts"], C)
-    pd.DataFrame({"tp": lab[keep]}).to_csv(P["meta"], index=False)
+    pd.DataFrame({"tp": lab, "cell": a.obs_names[keep].astype(str)}).to_csv(P["meta"], index=False)
     json.dump({"genes": genes, "emb_dim": int(emb.shape[1]),
                "t_mapping": cfg["_t"], "anchors": cfg["anchor_days"],
-               "validate_on": cfg["validate_on"]}, open(P["genes"], "w"), indent=1)
-    os.remove(tmp)
+               "validate_on": cfg["validate_on"], "encoder_input": "raw counts",
+               "encoder_context": "first and last time point (Mode C)"},
+              open(P["genes"], "w"), indent=1)
     log(f"  cached -> {P['cache']}", lf)
-
-
-def _load_cache(P):
-    import pandas as pd
-    for k in ("emb", "counts", "meta", "genes"):
-        if not os.path.exists(P[k]):
-            raise SystemExit(f"ERROR: {P[k]} missing -- run the encode stage first")
-    info = json.load(open(P["genes"]))
-    return (np.load(P["emb"]), np.load(P["counts"]),
-            pd.read_csv(P["meta"])["tp"].astype(str).values, info)
-
-
-# --------------------------------------------------------------------- train
-def stage_train(cfg, P, lf):
-    sys.path.insert(0, cfg["ziln_dir"])
-    from ziln_calib_model import ZILNCalibHead, ziln_nll
-    log("\n=== TRAIN adapter + ZILN decoder ===", lf)
-    dev = _dev()
-    emb, C, tp, info = _load_cache(P)
-    th.manual_seed(cfg["seed"]); np.random.seed(cfg["seed"])
-    anc = set(cfg["anchor_days"])
-    m = np.isin(tp, list(anc))
-    log(f"  training on anchor cells only: {int(m.sum())} of {len(tp)} "
-        f"({sorted(anc)}) | device={dev}", lf)
-    Z = th.from_numpy(emb[m]); X = th.from_numpy(C[m])
-    labs = tp[m]
-    cats = sorted(set(labs))
-    y = th.from_numpy(np.asarray([cats.index(c) for c in labs], dtype=np.int64))
-    G = X.shape[1]
-    adapter = Adapter(in_dim=info["emb_dim"], z_dim=Z_DIM).to(dev)
-    decoder = ZILNCalibHead(latent_dim=Z_DIM, gene_size=G).to(dev)
-    opt = AdamW(list(adapter.parameters()) + list(decoder.parameters()), lr=cfg["lr"])
-    adapter.train(); decoder.train()
-    t0 = time.time(); win = []
-    for step in range(cfg["adapter_steps"]):
-        idx = th.randint(0, Z.size(0), (cfg["adapter_batch"],))
-        z = adapter(Z[idx].to(dev))
-        log_mu, log_sigma, logit_pi = decoder(z)
-        loss_z = ziln_nll(X[idx].to(dev), log_mu, log_sigma, logit_pi)
-        lab_b = y[idx].to(dev)
-        loss_c = th.tensor(0.0, device=dev)
-        u = th.unique(lab_b)
-        for l_ in u:
-            s = lab_b == l_
-            if s.sum() >= 2:
-                loss_c = loss_c + z[s].var(0).mean()
-        loss = loss_z + 0.1 * loss_c / max(u.numel(), 1)
-        opt.zero_grad(); loss.backward()
-        th.nn.utils.clip_grad_norm_(
-            list(adapter.parameters()) + list(decoder.parameters()), 5.0)
-        opt.step()
-        win.append(float(loss_z.detach()))
-        if (step + 1) % 2000 == 0 or step == 0:
-            log(f"  [step {step+1:6d}/{cfg['adapter_steps']}] ziln_nll="
-                f"{np.mean(win[-2000:]):.4f}  elapsed={(time.time()-t0)/60:.1f}m", lf)
-    os.makedirs(P["runs"], exist_ok=True)
-    th.save({"adapter": adapter.state_dict(), "decoder": decoder.state_dict(),
-             "gene_size": G, "emb_dim": info["emb_dim"], "cats": cats,
-             "steps": cfg["adapter_steps"]}, P["adapter"])
-    log(f"  final ziln_nll {np.mean(win[-2000:]):.4f}  -> {P['adapter']}", lf)
-
-
-def _load_adapter(cfg, P, dev):
-    sys.path.insert(0, cfg["ziln_dir"])
-    from ziln_calib_model import ZILNCalibHead
-    if not os.path.exists(P["adapter"]):
-        raise SystemExit(f"ERROR: {P['adapter']} missing -- run the train stage first")
-    sd = th.load(P["adapter"], map_location="cpu", weights_only=False)
-    adapter = Adapter(in_dim=sd["emb_dim"], z_dim=Z_DIM).to(dev)
-    adapter.load_state_dict(sd["adapter"]); adapter.eval()
-    decoder = ZILNCalibHead(latent_dim=Z_DIM, gene_size=sd["gene_size"]).to(dev)
-    decoder.load_state_dict(sd["decoder"]); decoder.eval()
-    for p in list(adapter.parameters()) + list(decoder.parameters()):
-        p.requires_grad_(False)
-    return adapter, decoder, sd
 
 
 # ----------------------------------------------------------------------- sde
 def stage_sde(cfg, P, lf):
+    """The engine's stage_sde with one change, the one the paper's training script makes
+    (paper/interp_train_r1.py): the day pair of each step is drawn from the ADJACENT pairs.
+    tests/test_paper_recipe.py checks that this loop and the paper's script give identical
+    weights."""
     from geomloss import SamplesLoss
-    log("\n=== SDE (transport between every ordered pair of anchors) ===", lf)
+    log("\n=== SDE (transport between adjacent training time points) ===", lf)
     dev = _dev()
     emb, C, tp, info = _load_cache(P)
     adapter, _, _ = _load_adapter(cfg, P, dev)
@@ -557,7 +419,13 @@ def stage_sde(cfg, P, lf):
         log(f"  anchor {d} (t={cfg['_t'][d]:.4f}): {z.shape[0]} cells", lf)
     pairs = [(i, j) for i in cfg["anchor_days"] for j in cfg["anchor_days"]
              if cfg["_t"][j] > cfg["_t"][i]]
-    log(f"  {len(pairs)} ordered pairs: {pairs}", lf)
+    # The paper trains on temporally ADJACENT training time points only. `adj` indexes those
+    # pairs in the list above; drawing an index into `adj` consumes the random stream exactly
+    # as the paper's training scripts do (interp_train_r1.py).
+    anc_t = sorted(cfg["anchor_days"], key=lambda d: cfg["_t"][d])
+    adj = [k for k, (i, j) in enumerate(pairs) if anc_t.index(j) == anc_t.index(i) + 1]
+    assert len(adj) == len(anc_t) - 1
+    log(f"  {len(adj)} adjacent pairs: {[pairs[k] for k in adj]}", lf)
     t_lo = min(cfg["_t"][d] for d in cfg["anchor_days"])
     t_hi = max(cfg["_t"][d] for d in cfg["anchor_days"])
     sde = BellSDE(dim=Z_DIM, t_lo=t_lo, t_hi=t_hi).to(dev)
@@ -566,7 +434,7 @@ def stage_sde(cfg, P, lf):
     os.makedirs(P["sde_dir"], exist_ok=True)
     t0 = time.time(); win = []; saved = []
     for step in range(cfg["sde_steps"]):
-        di, dj = pairs[np.random.randint(len(pairs))]
+        di, dj = pairs[adj[np.random.randint(len(adj))]]
         Zi, Zj = Za[di], Za[dj]
         bs = min(cfg["sde_batch"], Zi.size(0), Zj.size(0))
         zi = Zi[th.randint(0, Zi.size(0), (bs,))]
@@ -585,56 +453,87 @@ def stage_sde(cfg, P, lf):
                      "step": step + 1}, p_)
             saved.append(p_)
     log(f"  final sinkhorn {np.mean(win[-1000:]):.4f} | {len(saved)} checkpoints", lf)
-    log("  The last checkpoint is not automatically the best: on our 4-day data a long "
-        "budget overfit the anchors and lost 0.11 on the held-out day. The validate "
-        "stage scores every checkpoint and picks by held-out performance.", lf)
+    log("  The checkpoint at the last step is the one used, as in the paper.", lf)
 
 
-def _sde_ckpts(P):
-    if not os.path.isdir(P["sde_dir"]):
-        return []
-    return sorted(os.path.join(P["sde_dir"], f) for f in os.listdir(P["sde_dir"])
-                  if f.endswith(".pt"))
+def _final_ckpt(cfg, P):
+    """The checkpoint the paper uses: the one saved at the last configured SDE step."""
+    p = os.path.join(P["sde_dir"], f"sde_step{int(cfg['sde_steps']):06d}.pt")
+    if not os.path.exists(p):
+        raise SystemExit(f"ERROR: {p} missing -- run the sde stage to its last step "
+                         f"(sde_steps: {cfg['sde_steps']}).")
+    return p
 
 
-def _load_sde(path, dev):
-    sd = th.load(path, map_location="cpu", weights_only=False)
-    sde = BellSDE(dim=Z_DIM, t_lo=sd["t_lo"], t_hi=sd["t_hi"]).to(dev)
-    sde.load_state_dict(sd["sde"]); sde.eval()
-    return sde
+def _load_cells(P):
+    """Barcodes of the cached cells, in the row order of the cache."""
+    import pandas as pd
+    m = pd.read_csv(P["meta"])
+    return m["cell"].astype(str).values if "cell" in m else np.array([f"cell{i}" for i in range(len(m))])
 
 
-@th.no_grad()
-def _predict_at(adapter, decoder, sde, emb_anchor, t_from, t_to, cfg, dev, mode="mean"):
-    z = adapter(th.from_numpy(emb_anchor).to(dev))
-    z = integrate(sde, z, t_from, t_to, cfg["sde_int_steps"])
-    return (ziln_mean if mode == "mean" else ziln_sample)(decoder, z).cpu().numpy()
+def _start_anchor(cfg, t):
+    """The training time point to generate time t from: the nearest one at or before t."""
+    c = [d for d in cfg["anchor_days"] if cfg["_t"][d] <= t + 1e-9]
+    if not c:
+        raise SystemExit(f"ERROR: t={t:.4f} lies before the first training time point.")
+    return max(c, key=lambda d: cfg["_t"][d])
+
+
+def _start_cells(tp, day, n, rng):
+    """Row indices of the start cells: every measured cell of `day`, or n of them at random."""
+    idx = np.where(tp == day)[0]
+    return np.sort(rng.choice(idx, n, replace=False)) if 0 < n < len(idx) else idx
+
+
+def _requested_times(cfg):
+    """{model time: sequenced label or None} for predict_days, predict_times and predict_t."""
+    want = {}
+    for d in cfg["predict_days"]:
+        if d not in cfg["_t"]:
+            raise SystemExit(f"ERROR: predict_days has '{d}', which is not in time_points. "
+                             f"To ask for an unmeasured time, put it in predict_times.")
+        want[float(cfg["_t"][d])] = d
+    lo = cfg["_tmin"] / cfg["_tmax"]
+    for x in cfg["predict_times"]:
+        want.setdefault(float(x) / cfg["_tmax"], None)
+    for f_ in cfg["predict_t"]:          # older configs: fraction of the way from first to last
+        want.setdefault(lo + float(f_) * (1.0 - lo), None)
+    for t in want:
+        if not (lo - 1e-9 <= t <= 1.0 + 1e-9):
+            raise SystemExit(f"ERROR: requested time {t * cfg['_tmax']:g} is outside the sequenced "
+                             f"range [{cfg['_tmin']:g}, {cfg['_tmax']:g}]. CellLapse does not "
+                             f"extrapolate.")
+    return want
 
 
 # ------------------------------------------------------------------ validate
 def stage_validate(cfg, P, lf):
     from scipy.stats import pearsonr
-    log("\n=== VALIDATE (held-out days; picks the SDE checkpoint) ===", lf)
-    cks = _sde_ckpts(P)
-    if not cks:
-        raise SystemExit("ERROR: no SDE checkpoints -- run the sde stage first")
+    log("\n=== VALIDATE (held-out time points, scored at the last checkpoint) ===", lf)
+    final = _final_ckpt(cfg, P)
+    cks = [c for c in _sde_ckpts(P) if c != final] + [final] if cfg["score_all_checkpoints"] else [final]
     if not cfg["validate_on"]:
         log("  validate_on is empty -- NOTHING IS VALIDATED. Every sequenced day is an "
             "anchor, so there is no held-out evidence that the generated profiles are "
             "right. Treat them as untested hypotheses, not predictions.", lf)
-        json.dump({"validated": False, "sde_ckpt": cks[-1]}, open(P["chosen"], "w"), indent=1)
+        json.dump({"validated": False, "sde_ckpt": cks[-1],
+                   "selection": "none: the checkpoint at the last step is used, as in the paper"},
+                  open(P["chosen"], "w"), indent=1)
         return cks[-1]
     dev = _dev()
     emb, C, tp, info = _load_cache(P)
     adapter, decoder, _ = _load_adapter(cfg, P, dev)
     rng = np.random.default_rng(cfg["seed"])
-    start = min(cfg["anchor_days"], key=lambda d: cfg["_t"][d])
-    ea = emb[tp == start]
-    ea = ea[rng.choice(len(ea), min(cfg["n_cells_predict"], len(ea)), replace=False)]
+    # Each held-out time point is generated from the measured cells of the nearest preceding
+    # training time point, as in the paper.
+    src = {d: _start_anchor(cfg, cfg["_t"][d]) for d in cfg["validate_on"]}
+    ea_of = {s_: emb[_start_cells(tp, s_, cfg["n_cells_predict"], rng)] for s_ in sorted(set(src.values()))}
+    for d in cfg["validate_on"]:
+        log(f"  {d} is generated from {src[d]} ({len(ea_of[src[d]])} cells)", lf)
     # A correlation over every gene is inflated by the many genes that barely move:
     # they agree trivially. The honest headline is the correlation restricted to genes
-    # that actually change across the measured time points, so both are reported and
-    # the checkpoint is chosen on the dynamic subset.
+    # that actually change across the measured time points, so both are reported.
     meas_mat = np.vstack([C[tp == d].mean(0) for d in cfg["_order"] if (tp == d).sum() > 0])
     span = np.log1p(meas_mat).max(0) - np.log1p(meas_mat).min(0)
     dyn = span >= max(0.25, float(np.percentile(span, 90)) * 0.1)
@@ -674,7 +573,7 @@ def stage_validate(cfg, P, lf):
         ok_ = span_d > 1e-3
         base_relerr[d] = (np.abs(base_means[d] - mm_)[ok_] / span_d[ok_], ok_, span_d, mm_)
 
-    rows, best, best_s, best_sel = [], None, -np.inf, -np.inf
+    rows = []
     for ck in cks:
         sde = _load_sde(ck, dev)
         rs, rs_all, sks = {}, {}, {}
@@ -682,7 +581,7 @@ def stage_validate(cfg, P, lf):
             meas = C[tp == d]
             if meas.shape[0] == 0:
                 continue
-            pred = _predict_at(adapter, decoder, sde, ea, cfg["_t"][start],
+            pred = _predict_at(adapter, decoder, sde, ea_of[src[d]], cfg["_t"][src[d]],
                                cfg["_t"][d], cfg, dev)
             pm, mm = np.log1p(pred.mean(0)), np.log1p(meas.mean(0))
             rs_all[d] = float(pearsonr(pm, mm)[0])
@@ -693,10 +592,6 @@ def stage_validate(cfg, P, lf):
                 sM = float(np.sum((pred.mean(0) - mraw) ** 2))
                 sks[d] = (1.0 - sM / sB) if sB > 0 else float("nan")
         s = float(np.mean(list(rs.values()))) if rs else -np.inf
-        # Checkpoints are selected on the PRIMARY metric, not the correlation. Selecting
-        # on a quantity we then decline to headline would be incoherent, and the two
-        # disagree: on our acceptance run the correlation favoured the model while the
-        # skill score showed it carrying 70% more squared error than the comparator.
         sk_ = [v for v in sks.values() if np.isfinite(v)]
         sel = float(np.mean(sk_)) if sk_ else -np.inf
         rows.append({"ckpt": os.path.basename(ck), "per_day_dynamic": rs,
@@ -708,28 +603,19 @@ def stage_validate(cfg, P, lf):
         log(f"  {os.path.basename(ck):22s} skill={sel:+.4f}   " +
             "  ".join(f"{k} r={v:.4f}" for k, v in rs.items()) +
             f"   (all genes {np.mean(list(rs_all.values())):.4f})", lf)
-        if sel > best_sel:
-            best_sel, best_s, best = sel, s, ck
+    # No checkpoint is selected: the last step is used, as in the paper. The scores of the
+    # other checkpoints, if requested, are printed for information only.
+    best = cks[-1]
+    best_sel, best_s = rows[-1]["mean_skill_vs_interpolation"], rows[-1]["mean_r_dynamic"]
     pt, wt = cfg["pass_threshold"], cfg["warn_threshold"]
     verdict = "PASS" if best_s >= pt else ("WARN" if best_s >= wt else "FAIL")
-    log(f"\n  best by skill: {os.path.basename(best)}  skill = {best_sel:+.4f}  "
+    log(f"\n  checkpoint used: {os.path.basename(best)} (last step)  skill = {best_sel:+.4f}  "
         f"(held-out r = {best_s:.4f} -> accuracy gate {verdict})", lf)
-    if len(rows) > 1:
-        by_r = max(rows, key=lambda x: x["mean_r_dynamic"])["ckpt"]
-        if by_r != os.path.basename(best):
-            log(f"  NOTE: the correlation would have picked {by_r} instead. The two "
-                f"metrics disagree; the skill score is the one that penalises magnitude.", lf)
     log({"PASS": "  usable. Still validate any single gene you intend to quote.",
          "WARN": "  trends only; do not trust individual genes. Report this r with any figure.",
-         "FAIL": "  do not use. Check in this order: are time_points proportional to real "
-                 "elapsed time? is counts_layer really integer counts? are there enough "
-                 "cells per anchor? is batch confounded with time?"}[verdict], lf)
-    if best == _sde_ckpts(P)[-1] and len(rows) > 1:
-        log("  (the best happened to be the last checkpoint -- consider a longer budget)", lf)
-    elif len(rows) > 1:
-        log(f"  (the last checkpoint scored skill "
-            f"{rows[-1]['mean_skill_vs_interpolation']:+.4f}; training past the chosen "
-            f"step made it worse -- this is the overfitting we saw on 4-day data)", lf)
+         "FAIL": "  do not use. Check in this order: are time_points the real elapsed times? "
+                 "is counts_layer really integer counts? are there enough cells per time "
+                 "point? is batch confounded with time?"}[verdict], lf)
 
     # Head-to-head against the no-model comparator. This is the number that decides
     # whether training bought you anything; the correlation above does not.
@@ -742,7 +628,7 @@ def stage_validate(cfg, P, lf):
         if d not in base_relerr:
             continue
         relB, ok_, span_d, mm_ = base_relerr[d]
-        predM = _predict_at(adapter, decoder, sde_b, ea, cfg["_t"][start],
+        predM = _predict_at(adapter, decoder, sde_b, ea_of[src[d]], cfg["_t"][src[d]],
                             cfg["_t"][d], cfg, dev).mean(0)
         relM = np.abs(predM - mm_)[ok_] / span_d[ok_]
         rM = float(pearsonr(np.log1p(predM[dyn]), np.log1p(mm_[dyn]))[0])
@@ -806,8 +692,8 @@ def stage_validate(cfg, P, lf):
                             "accuracy_gate": verdict, "r_dynamic": best_s}
     json.dump({"validated": True, "sde_ckpt": best, "mean_heldout_r_dynamic": best_s,
                "mean_skill_vs_interpolation": best_sel,
-               "selection_metric": "skill score vs the interpolation comparator "
-                                   "(correlation is secondary and is not used to select)",
+               "selection": "none: the checkpoint at the last step is used, as in the paper; "
+                            "held-out time points are scored and never used to select",
                "verdict": verdict, "all_checkpoints": rows,
                "vs_interpolation_baseline": head,
                "n_dynamic_genes": int(dyn.sum()), "n_genes_total": int(len(dyn)),
@@ -815,7 +701,7 @@ def stage_validate(cfg, P, lf):
                          "(log1p range >= threshold across measured time points); "
                          "the all-gene figure is recorded too but is inflated by "
                          "genes that barely move",
-               "start_anchor": start}, open(P["chosen"], "w"), indent=1)
+               "start_anchor": src}, open(P["chosen"], "w"), indent=1)
     return best
 
 
@@ -831,27 +717,18 @@ def stage_predict(cfg, P, sde_ck, lf):
     sde = _load_sde(sde_ck, dev)
     genes = info["genes"]
     rng = np.random.default_rng(cfg["seed"])
-    start = min(cfg["anchor_days"], key=lambda d: cfg["_t"][d])
-    ea = emb[tp == start]
-    ea = ea[rng.choice(len(ea), min(cfg["n_cells_predict"], len(ea)), replace=False)]
-    want = {}
-    for d in cfg["predict_days"]:
-        if d not in cfg["_t"]:
-            raise SystemExit(f"ERROR: predict_days has '{d}', which is not in time_points. "
-                             f"To ask for an unmeasured time, put its t in predict_t.")
-        want[float(cfg["_t"][d])] = d
-    for t in cfg["predict_t"]:
-        want.setdefault(float(t), None)
+    want = _requested_times(cfg)
+    ea_of = {}
     blocks, meta, scored = {}, [], {}
     for t in sorted(want):
-        if not (0.0 <= t <= 1.0):
-            raise SystemExit(f"ERROR: requested t={t} is outside [0,1]; the SDE was only "
-                             f"trained between the first and last anchor.")
-        pred = _predict_at(adapter, decoder, sde, ea, cfg["_t"][start], t, cfg, dev)
+        st = _start_anchor(cfg, t)
+        if st not in ea_of:
+            ea_of[st] = emb[_start_cells(tp, st, cfg["n_cells_predict"], rng)]
+        pred = _predict_at(adapter, decoder, sde, ea_of[st], cfg["_t"][st], t, cfg, dev)
         blocks[t] = pred
         meta += [t] * pred.shape[0]
         lbl = want[t] or next((k for k, v in cfg["_t"].items() if abs(v - t) < 1e-3), None)
-        line = f"  t={t:.4f}  {pred.shape[0]} cells"
+        line = f"  time {t * cfg['_tmax']:g} (t={t:.4f}) from {st}  {pred.shape[0]} cells"
         if lbl is not None and (tp == lbl).sum() > 0:
             r = float(pearsonr(np.log1p(pred.mean(0)),
                                np.log1p(C[tp == lbl].mean(0)))[0])
@@ -864,7 +741,7 @@ def stage_predict(cfg, P, sde_ck, lf):
         log(line, lf)
     os.makedirs(P["results"], exist_ok=True)
     Xg = np.vstack([blocks[t] for t in sorted(blocks)])
-    out = ad.AnnData(X=Xg, obs=pd.DataFrame({"t": meta},
+    out = ad.AnnData(X=Xg, obs=pd.DataFrame({"t": meta, "time": np.array(meta) * cfg["_tmax"]},
                      index=[f"gen{i}" for i in range(len(meta))]),
                      var=pd.DataFrame(index=genes))
     out.uns["stack_pipeline"] = {"t_mapping": cfg["_t"], "anchors": cfg["anchor_days"],
@@ -930,11 +807,11 @@ def main():
     bad = [s for s in only if s not in STAGES]
     if bad:
         raise SystemExit(f"ERROR: unknown stage(s) {bad}; choose from {STAGES}")
-    log(f"\n{'='*72}\nStack-BASCOT pipeline | {time.strftime('%Y-%m-%d %H:%M')} | "
+    log(f"\n{'='*72}\nCellLapse pipeline | {time.strftime('%Y-%m-%d %H:%M')} | "
         f"stages: {only}\n  config: {a.config}\n  device: {_dev()}\n{'='*72}", lf)
     log(f"  time points {cfg['_order']} -> t "
         f"{[round(cfg['_t'][k], 4) for k in cfg['_order']]}", lf)
-    log(f"  SDE anchors: {cfg['anchor_days']}   held out: {cfg['validate_on']}", lf)
+    log(f"  trained on: {cfg['anchor_days']}   held out: {cfg['validate_on']}", lf)
 
     if "encode" in only:
         stage_encode(cfg, P, lf)
@@ -946,16 +823,7 @@ def main():
     if "validate" in only:
         chosen = stage_validate(cfg, P, lf)
     if "predict" in only:
-        if chosen is None:
-            if os.path.exists(P["chosen"]):
-                chosen = json.load(open(P["chosen"]))["sde_ckpt"]
-            else:
-                cks = _sde_ckpts(P)
-                if not cks:
-                    raise SystemExit("ERROR: no SDE checkpoints -- run the sde stage")
-                chosen = cks[-1]
-                log("  WARNING: predicting with the LAST checkpoint because no validation "
-                    "was run. Run the validate stage first.", lf)
+        chosen = _final_ckpt(cfg, P)
         stage_predict(cfg, P, chosen, lf)
     log(f"\nDONE. outputs in {P['root']}", lf)
 

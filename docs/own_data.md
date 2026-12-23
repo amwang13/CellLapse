@@ -1,13 +1,36 @@
 # Running CellLapse on your own time course
 
 A step-by-step walkthrough: from a counts matrix you sequenced at a few time points to
-generated cells at the times you did not sequence, with a held-out check that says whether
-the result is usable.
+generated cells at the times you did not sequence, with a held-out check.
 
-Everything here uses `celllapse/stack_pipeline.py`. The 138 published folds are **not** used
-and cannot be: each one's decoder has a fixed output per gene of its own fold's gene set, and
-its SDE is fitted to that one time course. Your course is trained from scratch. Only the
-frozen Stack-Large base encoder is shared, and that is downloaded, not trained.
+Everything here uses `celllapse/stack_pipeline.py` and `celllapse/generate_cells.py`. **They run
+the recipe of the paper**: the same encoding, the same training budget, the same rule for which
+days the SDE is trained between, the same checkpoint and the same way of generating a day. The
+model, its losses and its training loops are not re-implemented for this path; the pipeline
+imports them from `celllapse/paper/stack_pipeline.py`, the file the paper's results were
+produced with, and refuses to run if that file has been changed. `tests/test_paper_recipe.py`
+checks that the pipeline and the paper's own training script end with identical weights.
+
+The 138 published folds are **not** used and cannot be: each one's decoder has a fixed output per
+gene of its own fold's gene set, and its SDE is fitted to that one time course. Your course is
+trained from scratch. Only the frozen Stack-Large encoder is shared, and that is downloaded, not
+trained.
+
+---
+
+## The recipe, in one table
+
+| Step | What the paper does, and this pipeline does by default |
+| --- | --- |
+| Encoder input | **Raw integer counts**, every gene of the object. The encoder applies log1p itself. |
+| Encoder context | Stack-Large embeds cells in sets of 256. Cells of the first and last time point go in sets of 128 + 128. Cells of every other time point go in sets of 64 first + 64 last + 128 of their own. A held-out time point never shares a set with another interior time point. Every cell is encoded. |
+| Output genes | Genes detected in at least 1% of the **training** cells. Held-out cells do not enter the rule. |
+| Adapter + decoder | 40,000 steps, batch 256. |
+| Latent SDE | 40,000 steps, batch 128, trained between **adjacent** training time points only. |
+| Checkpoint | The one at step 40,000. Held-out time points are scored with it and never choose anything. |
+| Generating a time | Start from the measured cells of the **nearest preceding** training time point (up to 6,000), 80 Euler-Maruyama steps, **one draw per cell** from the zero-inflated log-normal decoder, not rounded. |
+| Labels | None. No cell-type label, target composition or weighting is used anywhere. |
+| Seeds | The paper trains every model three times (42, 43, 44) and reports all three. |
 
 ---
 
@@ -15,34 +38,29 @@ frozen Stack-Large base encoder is shared, and that is downloaded, not trained.
 
 **Data.** One AnnData file with
 
-* at least **two** sequenced time points, and realistically **three or more**, because the
-  points you hold out are your only evidence;
-* **raw integer counts** and **log1p(CP10K)** values as two separate arrays, one of which may
-  be `.X` and the other a layer. They cannot be the same array: the decoder is a count model,
-  the encoder expects log-normalised input, and the pipeline refuses a config that points both
-  at the same place;
+* at least **two** sequenced time points, and realistically **three or more**, because a
+  time point you hold out is your only check;
+* **raw integer counts**, in `.X` or in a layer. This is the only matrix the pipeline reads.
+  Normalised, scaled or SCT values will not do, and the pipeline stops if it is given them;
 * an `obs` column holding the time point label;
-* `var_names` as **human** gene symbols, not Ensembl IDs;
-* no `.raw`, and no `obs['organism']` column unless its value is exactly `Homo sapiens`.
+* `var_names` as **human** gene symbols, not Ensembl IDs.
 
-Step 3 checks all of this for you, including the parts that fail silently. Run it before
-anything else.
+A `.raw` slot and an `obs['organism']` column are ignored: the pipeline hands the encoder an
+object it builds itself from the counts.
 
-At least **500 cells per time point** is comfortable. Below that the pipeline still runs but
-subsamples with replacement and says so.
+Step 3 checks all of this for you. Run it before anything else.
 
-**Hardware.** A GPU is used if `torch.cuda.is_available()` and everything falls back to CPU
-if not, so no GPU is required to finish a run. The encoder's cost is mostly fixed, not per
-cell: `extract_embeddings` reloads the 2.5 GB Stack-Large checkpoint on every call, and that
-read dominates. Measured on eight cores of a Xeon Gold 6240 at the default
-`encode_batch_size: 1`: 2,000 cells x 16,827 genes took **0.3 min** with the checkpoint
-already in the page cache, while an earlier first-ever run on the same machine took 10.5 min
-because the checkpoint was being read cold over a network filesystem. Budget that first read,
-not a per-cell rate. Training follows, at `adapter_steps` plus `sde_steps`, and every SDE
-checkpoint is scored on the held-out points; those are the long stages on CPU.
+At least **500 cells per time point** is comfortable.
 
-**Disk.** 2.6 GB for the base encoder, plus the cache the pipeline writes: one float32 array of
-cells x 1,600 and one of cells x genes. For 8,000 cells and 5,000 genes that is about 210 MB.
+**Hardware.** A GPU is used if `torch.cuda.is_available()`; everything falls back to CPU if not.
+Encoding is one forward pass per set of 256 cells with the model loaded once: 26,000 cells is
+about 200 sets. Training is 40,000 + 40,000 steps: a few hours on one GPU for 26,000 cells and
+16,000 genes, and much longer on CPU. For a first look, lower `adapter_steps` and `sde_steps`
+and say so when you report the result; the paper's numbers are at 40,000 + 40,000.
+
+**Disk and memory.** 2.6 GB for the encoder, plus the cache: one float32 array of cells x 1,600
+and one of cells x output genes (26,000 cells x 16,000 genes is 1.7 GB). `cells_per_timepoint`
+caps the number of cells per time point if that is too much.
 
 ---
 
@@ -90,222 +108,185 @@ only downloads it.
 
 ## 3. Check your object before anything else
 
-Other people's AnnData objects are laid out differently from ours, and three of the
-differences are silent: the run finishes and the numbers are wrong. Run the checker first.
-
 ```bash
 python check_my_data.py mydata.h5ad
 ```
 
 It reads the file with `h5py`, touches a few thousand values, and prints `BLOCK`, `WARN` or
-`OK` for each thing the pipeline needs, then a filled-in config you can paste. `--write_config
+`OK` for each thing the pipeline needs, then a filled-in config. `--write_config
 my_config.yaml` saves that config. It exits 1 if anything is blocking. It does not need
-`anndata`, `scanpy` or `torch`, so it runs before the environment is fully set up, and it is
-fast on a large object.
-
-What it looks at, and why each one matters:
+`anndata`, `scanpy` or `torch`.
 
 | Check | What goes wrong without it |
 | --- | --- |
-| `.raw` present | **Silent.** The encoder prefers `.raw.X` and `.raw.var` over the arrays your config names. Scanpy's standard workflow sets `adata.raw = adata` before scaling, so this is common. Your counts/log-normalised split is then bypassed and nothing says so. Fix: `a.raw = None` and rewrite the file. |
-| `obs['organism']` | If the column exists and no cell holds the exact string `Homo sapiens`, the encoder stops with `No Homo sapiens cells found`, which does not name the column. Having the column spelled `human` is worse than not having it. |
 | Gene naming | Ensembl IDs match nothing and the encoder stops. **Mouse symbols are the silent one**: matching uppercases both sides, so `Sox2` matches `SOX2`, the run completes, and the embeddings are meaningless. Stack-Large is trained on human cells. |
-| Gene overlap | How many of the model's 15,012 genes your object actually has. A thin overlap gives a thin embedding. |
-| Which array is which | Every candidate in `.X` and `.layers` is probed for the fraction of non-integer values and its maximum, and the counts and log-normalised arrays are named for you. A z-scored matrix has negatives and is reported as unusable. |
-| Time column | Candidate `obs` columns and their cells per time point. Fewer than 500 at a point means subsampling with replacement. |
-| Time values | The real times are read out of the labels when each label holds exactly one number, so `D0/D6/D13/D36` becomes `0/6/13/36`, not `0/1/2/3`. Check them; this matters, see the mapping note in step 4. |
+| Gene overlap | How many of the model's 15,012 genes your object has. A thin overlap gives a thin embedding. |
+| Which array holds the counts | Every candidate in `.X` and `.layers` is probed. The counts are the array whose values are non-negative integers. |
+| Time column | Candidate `obs` columns and their cells per time point. |
+| Time values | The real times are read out of the labels when each label holds exactly one number, so `D0/D6/D13/D36` becomes `0/6/13/36`, not `0/1/2/3`. Check them. |
 
-The config it writes already carries `ziln_dir`, which the built-in template does not.
+The config it writes holds out **one** interior time point, the one nearest the middle of the
+course, and trains on every other one.
 
 ---
 
 ## 4. Write the config
 
+Either take the config `check_my_data.py --write_config` wrote, or start from the template:
+
 ```bash
 python celllapse/stack_pipeline.py --make_config
 ```
 
-That writes `stack_config_template.yaml`. Relative paths inside the config are resolved
-against **the config file's own directory**, not your working directory.
-
-Fill in the fields marked `YOU MUST FILL THESE`:
+Relative paths inside a config are resolved against **the config file's own directory**.
 
 | Field | What to put |
 | --- | --- |
 | `input_h5ad` | Path to your AnnData file. |
-| `counts_layer` | The layer holding integer counts, or `X` if `.X` is counts. |
-| `lognorm_layer` | The layer holding log1p(CP10K), or `X`. Must differ from `counts_layer`. |
+| `counts_layer` | The layer holding raw integer counts, or `X` if `.X` holds them. |
 | `time_column` | The `obs` column with the time point label. |
-| `time_points` | Every sequenced point, `label: real time`. Uneven spacing is fine. |
-| `anchor_days` | The points that train the SDE. At least two. |
-| `validate_on` | Points held out of training and used to score. Must not overlap `anchor_days`. |
-| `predict_days` | Labels to generate. |
-| `predict_t` | Raw times in [0, 1] to generate, for times you never sequenced. |
+| `time_points` | Every sequenced time point, `label: real time`, in one unit, counted from the start of the protocol. Uneven spacing is fine. |
+| `anchor_days` | The time points the model is trained on. The first and the last time point must be among them. |
+| `validate_on` | Time points held out of training and used only to score. Must not overlap `anchor_days`. `[]` trains on everything. |
+| `predict_days` | Sequenced labels to generate. |
+| `predict_times` | Real times to generate, in the unit of `time_points`, for times you never sequenced. |
 | `output_dir` | Where the run writes. |
 
-Add **one line the template does not carry**:
+Every other field of the template is a setting of the paper. Leave them alone unless you have a
+reason, and report it if you change one.
 
-```yaml
-ziln_dir: ./celllapse
-```
+### How the times are used
 
-The decoder module `ziln_calib_model.py` sits in `celllapse/`, while the pipeline's built-in
-default looks for it in `celllapse/models/`. Without this line the run stops immediately with
-`ERROR: ziln_calib_model.py not found in ziln_dir=...`.
+Model time is real time divided by the last time, as in the paper: D0/D3/D14/D21 becomes
+0 / 0.143 / 0.667 / 1, and weeks 8/12/20 become 0.4 / 0.6 / 1. Spacing is proportional, not
+even. A requested time before the first or after the last sequenced time point is refused:
+the method does not extrapolate.
 
-### How the times are mapped
+### Two runs, not one
 
-`time_points` are placed on t in [0, 1] **proportionally**, not evenly. D0/D3/D14/D21 becomes
-0 / 0.143 / 0.667 / 1. The SDE is only defined between the first and last anchor; asking for a
-`predict_t` outside [0, 1] is refused.
+1. **Check.** Hold out one interior time point (`validate_on`), train on the rest, read step 6.
+2. **Use.** Set `validate_on: []`, put every sequenced time point in `anchor_days`, give the run
+   a new `output_dir`, train again, then generate the times you want. The paper's application
+   figures use models trained on every sequenced time point.
 
-### Choosing anchors and held-out points
-
-Every ordered pair of anchors becomes a transport problem, so more anchors constrain the path
-more tightly. A point listed as an anchor is a training target: scoring it measures
-memorisation, and the pipeline refuses a config where `validate_on` overlaps `anchor_days`.
-Setting `validate_on: []` is allowed and makes the run print, in capitals, that nothing was
-validated.
-
-### The defaults worth knowing
-
-`cells_per_timepoint: 2000` subsamples each point. `min_frac_cells_expressed: 0.01` drops
-genes detected in under 1% of sampled cells, which sets the decoder's size and therefore the
-training cost. `adapter_steps: 20000` and `sde_steps: 10000` are between the short and long
-budgets used in the paper (6,000 / 40,000 and 2,000 / 30,000). `pass_threshold: 0.80` and
-`warn_threshold: 0.60` are the held-out thresholds read out in step 6.
+Repeat with `seed: 43` and `seed: 44` and keep only what all three models agree on.
 
 ## 5. Run it
 
 ```bash
-python celllapse/stack_pipeline.py --config stack_config_template.yaml
+python celllapse/stack_pipeline.py --config my_config.yaml
+python celllapse/generate_cells.py --config my_config.yaml
 ```
 
-Five stages run in order, and `--only` runs a subset, for example
-`--only validate,predict` after a training run.
+Five stages run in order, and `--only` runs a subset, for example `--only validate,predict`.
 
 | Stage | What happens | What it writes |
 | --- | --- | --- |
-| `encode` | Subsamples, filters genes, runs the frozen encoder once over all cells. | `cache/stack_emb.npy`, `cache/counts.npy`, `cache/meta.csv`, `cache/genes.json` |
-| `train` | Trains the adapter and the ZILN decoder on anchor cells only. | `runs/adapter_decoder.pt` |
-| `sde` | Trains the latent SDE by Sinkhorn transport between anchor pairs. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
-| `validate` | Scores every SDE checkpoint on the held-out points and picks one. | `runs/chosen.json`, `results/per_gene_heldout_error.csv` |
-| `predict` | Generates the mean profile of each cell at each requested time from the chosen checkpoint. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv` |
+| `encode` | Chooses the output genes on the training cells and encodes every cell with the frozen encoder, in the paper's sets. | `cache/stack_emb.npy`, `cache/counts.npy`, `cache/meta.csv` (time point and barcode of every cell), `cache/genes.json` |
+| `train` | Trains the adapter and the count decoder on training cells only, 40,000 steps. | `runs/adapter_decoder.pt` |
+| `sde` | Trains the latent SDE between adjacent training time points, 40,000 steps. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
+| `validate` | Generates each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores it. Chooses nothing. | `runs/chosen.json`, `results/per_gene_heldout_error.csv` |
+| `predict` | The mean profile of each generated cell at each requested time. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv` |
 
-The encode stage checks your two layers and warns rather than guesses: it reports the
-fraction of non-integer values in `counts_layer`, and the maximum of `lognorm_layer`, and says
-so if either looks like the wrong array. SCT or scran residuals look like counts and are not;
-the decoder would be misfit on them.
+`generate_cells.py` then writes the cells themselves; see step 7.
 
-A real encode run on a small object looks like this:
+## 6. Read the check before you believe anything
 
-```
-Stack-BASCOT pipeline | stages: ['encode']
-  device: cpu
-  time points ['D0', 'D6', 'D13', 'D36'] -> t [0.0, 0.1667, 0.3611, 1.0]
-  SDE anchors: ['D0', 'D36']   held out: ['D6', 'D13']
+The validate stage prints, for each held-out time point:
 
-=== ENCODE (frozen Stack-Large base) ===
-  counts_layer='counts': 0.0% non-integer values
-  lognorm_layer='X': max=5.55
-  WARNING: D0 has only 150 cells (<500); subsampling is with replacement so its
-  training cells will be largely duplicated.
-  gene filter: 1500 -> 1500 genes (detected in >= 1.0% of sampled cells).
-  encoding 600 cells x 1500 genes
-'organism' column not found, assuming all cells are valid
-  embeddings (600, 1600) in 10.5 min
-  cached -> .../run_cpu/cache
+* the correlation between generated and measured mean expression on **dynamic genes**, those
+  whose mean moves across the sequenced time points. The all-gene correlation is printed too
+  but is inflated by the many genes that barely change;
+* the same numbers for **linear interpolation between the two flanking training time points**,
+  which involves no model. A held-out time point on a smooth course sits close to the midpoint
+  of its neighbours, so a correlation of 0.98 means nothing until it is set beside this.
 
-DONE. outputs in .../run_cpu
-```
+Held-out Pearson at or above `pass_threshold` (0.80) is usable; between that and
+`warn_threshold` (0.60) read trends only; below, do not use.
 
-Two lines there are worth recognising. The `t` values are the proportional mapping, not an
-even spread. And the unindented `'organism' column not found` comes from inside the encoder,
-not from this pipeline; it is the harmless case. The one to worry about is the opposite,
-an `organism` column that exists and is spelled something other than `Homo sapiens`, which
-stops the run instead.
+**This stage is a quick check on mean expression. It is not how the paper scores a generated
+day.** The paper compares the generated cells with the measured cells of the withheld day as
+populations (Wasserstein distance in 50 principal components, per-gene detection, composition,
+differential expression) and against published methods; `celllapse/paper/interp_score2.py` is
+that scorer. To judge your own run the same way, hold out a time point, run
+`generate_cells.py`, and compare `generated_cells.h5ad` with the measured cells of that time
+point as you would compare two sequenced samples.
 
-## 6. Read the validation before you believe anything
-
-The validate stage is the part that decides whether your run is usable.
-
-* It scores on **dynamic genes** only: those whose log1p mean moves across the sequenced
-  points. An all-gene correlation is reported alongside but is inflated by the many genes that
-  barely change and therefore agree trivially. The checkpoint is chosen on the dynamic subset.
-* It computes a **linear interpolation between the bracketing anchors** as the comparator:
-  no model, no training. A held-out point on a smooth trajectory sits close to the midpoint of
-  its neighbours, so this is a strong comparator, and a correlation of 0.98 can mean nothing
-  without it.
-* Held-out Pearson at or above `pass_threshold` (0.80) is usable; between that and
-  `warn_threshold` (0.60) read trends only; below, do not use.
-
-On the authors' own acceptance run the model won on the all-gene correlation (0.985 vs 0.978)
-and **lost** on per-gene accuracy (median relative error 0.300 vs 0.267, and 18% of genes
-worse than their own dynamic range versus 0% for the comparator), beating the comparator on
-39% of genes. Expect to have to check this for your own course rather than assume it.
-
-`results/per_gene_heldout_error.csv` carries the per-gene numbers. An overall correlation does
-not license a claim about any single gene; check that gene in this file before quoting its
-curve.
+`results/per_gene_heldout_error.csv` carries per-gene numbers. An overall correlation does not
+license a claim about any single gene; check that gene in this file before quoting its curve.
 
 ## 7. What you get
 
-`results/predicted.h5ad` holds one mean profile per generated cell, `obs["t"]` giving the time
-each was generated at, `var` the gene set the run used. Values are the analytic ZILN mean,
-clamped at 200 counts per gene. Use it for a gene's average over time. It has no zeros, so do
-not cluster it or count detected genes in it. `uns["stack_pipeline"]` records the time mapping,
-the anchors, the held-out points, the seed and which SDE checkpoint produced them.
+**`results/generated_cells.h5ad`** (from `generate_cells.py`) is the output to analyse. One
+generated cell per measured start cell and requested time:
 
-For cells to analyse as a sequenced sample, run `python celllapse/generate_cells.py --config
-<your config>` after the pipeline has finished. It reuses the cache, the trained adapter and
-decoder and the checkpoint the validate stage chose, draws one zero-inflated log-normal profile
-per cell, and writes `results/generated_cells.h5ad`: integer counts in `X` (each draw rounded to
-the nearest integer), the unrounded draws in `layers["draw"]`, and `obs["role"]` set to
-`anchor`, `held_out` or `prediction`. For every requested time that was also sequenced it
-prints the median total count and the median number of detected genes per cell next to the
-measured values, and the mean per-gene difference in detection fraction.
+* `X`: one draw per cell from the count decoder, exact zeros or positive values on the scale of
+  counts, **not rounded**, as in the paper. Normalise it as you would counts
+  (`sc.pp.normalize_total`, `sc.pp.log1p`), then cluster, annotate and test as for a sequenced
+  sample. `layers["rounded"]` holds the same values rounded to integers for tools that need them;
+* `obs["time"]`: the requested time; `obs["role"]`: `anchor`, `held_out` or `prediction`;
+* `obs["start_time_point"]` and `obs["start_cell"]`: the training time point and the barcode of
+  the measured cell each generated cell started from.
 
-In the run log every requested time is labelled: a time that coincides with an anchor is
-flagged `ANCHOR - a training target, not a prediction`, a held-out point is flagged
-`HELD-OUT validation point`, and a time with no measurement is flagged as the prediction.
-Quote the third kind as a prediction; the first is not one.
+For every requested time that was also sequenced, the script prints the median total and the
+median number of detected genes per cell next to the measured values.
+
+**`results/predicted.h5ad`** holds the analytic mean of the decoder for each cell. Use it for a
+gene's average over time. It has no zeros, so do not cluster it or count detected genes in it.
+
+Quote only `prediction` cells as predictions. `anchor` cells are a reconstruction of a time
+point the model was trained on.
 
 ## 8. When it stops
 
 | Message | What it means |
 | --- | --- |
-| `config is missing required fields: [...]` | One of the ten required keys is absent or empty. |
-| `ziln_calib_model.py not found in ziln_dir=...` | Add `ziln_dir: ./celllapse`, see step 4. |
+| `config is missing required fields: [...]` | A required key is absent or empty. |
+| `... is the first or last sequenced time point and is not in anchor_days` | Train on both ends and hold out a time point in between. |
+| `counts_layer is not integer counts` | Point `counts_layer` at the raw integer matrix. |
 | `stack_ckpt not found at ...` | Run `python fetch_base.py`. |
-| `counts_layer and lognorm_layer both point at '...'` | They must be two different arrays. |
+| `celllapse/paper/stack_pipeline.py is not the file the paper used` | That file was edited. Restore it with `git checkout celllapse/paper/stack_pipeline.py`. |
 | `validate_on contains [...], which are also anchor_days` | Drop the overlap from one of the two. |
 | `time_points [...] absent from obs['...']` | The labels in the config do not match the strings in that column. |
-| `anchor_days needs at least 2 time points` | The SDE is trained by transporting one anchor onto another. |
+| `anchor_days needs at least 2 time points` | The SDE is trained by carrying one time point's cells onto the next one's. |
 | `the gene filter removed every gene` | Lower `min_frac_cells_expressed`. |
-| `requested t=... is outside [0,1]` | The SDE was only trained between the first and last anchor. |
+| `requested time ... is outside the sequenced range` | The method does not extrapolate. |
+| `sde_step0#####.pt missing` | The sde stage did not reach its last step, or `sde_steps` in the config changed since training. |
 | `... missing -- run the encode stage first` | A later `--only` stage was run before the one it depends on. |
-| `No Homo sapiens cells found in the file` | Raised inside the encoder, not by this pipeline. Your `obs` has an `organism` column whose values are not the exact string `Homo sapiens`. Drop the column or fix the spelling. |
 | `No target genes found in the AnnData object` | Your `var_names` are not human gene symbols, most often Ensembl IDs. |
-| `obs has no column '...'` | `time_column` names a column that is not there; the message lists the first twenty that are. |
+| `obs has no column '...'` | `time_column` names a column that is not there. |
 
 ## 9. What this does not do
 
-* It does not extrapolate past the last anchor; t is clamped to the trained interval.
-* It does not transfer a trained fold to another dataset. There is no fine-tuning path.
-* It does not build your AnnData for you: normalisation, doublet removal and cell-type
-  annotation are yours to do first.
-* It predicts a cell population at a time, not a labelled trajectory: nothing here assigns
-  generated cells to clusters or lineages.
+* It does not extrapolate past the last sequenced time point.
+* It does not transfer a trained model to another dataset. There is no fine-tuning path.
+* It does not build your AnnData for you: quality control and doublet removal are yours to do
+  first.
+* It does not represent proliferation or death: one generated cell per start cell.
+* Between two sequenced time points that are far apart, **when** a change happens is weakly
+  constrained and can differ between seeds. Train three seeds and report what they share.
 
 ---
 
+## What changed in this file's behaviour (December 2026)
+
+Before this version, `stack_pipeline.py --config` ran with settings that were **not** those of
+the paper: it gave the encoder log-normalised values restricted to the output genes, encoded a
+subsample of 2,000 cells per time point in one joint call, trained 20,000 + 10,000 steps, trained
+the SDE on every ordered pair of time points, picked the checkpoint on the held-out time points,
+chose the output genes on all cells including held-out ones, and generated every time from the
+earliest time point with 600 cells. `generate_cells.py` rounded its main output. All of these
+now follow the paper. A run directory made with the old version should be discarded and rerun;
+old configs still load (`lognorm_layer` is ignored, `predict_t` keeps its meaning as a fraction
+of the way from the first to the last time point).
+
 ## Reproducing the paper's own days instead
 
-That is a different path and is documented in the README under "Generate a withheld day". Two
-further requirements that are easy to miss:
+That is a different path, documented in the README under "Regenerate a day from the published
+weights". The paper's scripts are in `celllapse/paper/`, unedited:
 
 * `interp_train_r1.py` and `interp_score2.py` check the md5 of
   `$CELLLAPSE_WORK/code/stack_pipeline.py` against `PIPE_MD5` before they run.
-  `fetch_weights.py` places that copy for you.
+  `fetch_weights.py` places that copy for you, from `celllapse/paper/stack_pipeline.py`.
 * Both set `ziln_dir` to `$CELLLAPSE_DATA/differentiation/scripts`, so
   `celllapse/ziln_calib_model.py` has to be copied there.

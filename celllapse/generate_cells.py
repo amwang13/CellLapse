@@ -1,26 +1,32 @@
 #!/usr/bin/env python
-"""Write generated single cells, as counts with zeros, for a course the pipeline has already been run on.
+"""Write generated single cells for a course the pipeline has already been trained on.
 
     python celllapse/generate_cells.py --config my_config.yaml
 
-`stack_pipeline.py` ends by writing `results/predicted.h5ad`, which holds the analytic mean of
-the decoder for every cell: the right object for a gene's average curve over time, and the
-wrong one for anything that reads cells, because a mean is positive for every gene in every
-cell. This script writes the cells themselves. It reads the same config, the same cache, the
-trained adapter and decoder, and the SDE checkpoint the validate stage chose, and draws one
-zero-inflated log-normal profile per cell with the pipeline's own sampler, the one behind the
-single-cell results of the paper. Nothing is retrained and `stack_pipeline.py` is not modified.
+This is the generation of the paper (paper/interp_score2.py, function `generate`): for each
+requested time, the measured cells of the nearest PRECEDING training time point are passed
+through the adapter, advanced by the latent SDE (80 Euler-Maruyama steps, the checkpoint at the
+last training step) and decoded with ONE zero-inflated log-normal draw per cell. No cell-type
+label, no target composition and no weighting is used: which cell types appear, and in what
+proportion, is an output. Nothing is retrained.
+
+`stack_pipeline.py` also writes `results/predicted.h5ad`, which holds the analytic MEAN of the
+decoder for every cell. That object is for a gene's average curve over time only; a mean is
+positive for every gene in every cell. Use the file written here for anything that reads cells.
 
 Output: `results/generated_cells.h5ad`
-    X                 integer counts (each draw rounded to the nearest integer), sparse
-    layers["draw"]    the draws before rounding (zero, or a positive real on the count scale)
-    obs["t"]          the time in [0, 1] the cell was generated at
-    obs["time_point"] the label of the sequenced time point at that t, if there is one
-    obs["role"]       "anchor" (a training target), "held_out" (scored, never trained on) or
-                      "prediction" (no measurement exists at this t)
-Read it as a sequenced sample: normalise X, cluster, annotate, test for differential expression.
+    X                       one draw per cell: exact zeros, or positive values on the scale of
+                            counts. NOT rounded, as in the paper. Normalise it as you would counts.
+    layers["rounded"]       the same draws rounded to the nearest integer, for tools that insist
+                            on integers. Rounding turns values below 0.5 into extra zeros.
+    obs["time"], obs["t"]   the requested time in the unit of time_points, and as model time
+    obs["time_point"]       the label of the sequenced time point at that time, if there is one
+    obs["role"]             "anchor" (a training time point), "held_out" (sequenced, never
+                            trained on) or "prediction" (nothing was sequenced at this time)
+    obs["start_time_point"] the training time point the cell was generated from
+    obs["start_cell"]       the barcode of the measured cell it started from
 """
-import argparse, json, os, sys, time
+import argparse, os, sys, time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,50 +36,50 @@ import stack_pipeline as sp
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
-    ap.add_argument("--n_cells", type=int, default=None, help="cells per requested time (default: n_cells_predict of the config)")
+    ap.add_argument("--n_cells", type=int, default=None, help="start cells per requested time (default: n_cells_predict of the config, 6000 in the paper; 0 = every cell of the start time point)")
     ap.add_argument("--seed", type=int, default=None, help="sampling seed (default: seed of the config)")
+    ap.add_argument("--device", default="cpu", help="cpu (default, as in the paper) or cuda")
     ap.add_argument("--out", default=None, help="output file (default: <output_dir>/results/generated_cells.h5ad)")
     a = ap.parse_args()
     import anndata as ad, pandas as pd, scipy.sparse as sps, torch as th
-    cfg = sp.load_config(a.config); P = sp.paths(cfg); dev = sp._dev()
-    if not os.path.exists(P["chosen"]):
-        raise SystemExit(f"ERROR: {P['chosen']} missing. Run stack_pipeline.py through the validate stage first; "
-                         "this script generates from the checkpoint that stage chose.")
-    ck = json.load(open(P["chosen"]))["sde_ckpt"]
-    emb, C, tp, info = sp._load_cache(P); genes = info["genes"]
+    cfg = sp.load_config(a.config); P = sp.paths(cfg); dev = th.device(a.device)
+    ck = sp._final_ckpt(cfg, P)
+    emb, C, tp, info = sp._load_cache(P); genes = info["genes"]; cells = sp._load_cells(P)
     adapter, decoder, _ = sp._load_adapter(cfg, P, dev); sde = sp._load_sde(ck, dev)
     seed = cfg["seed"] if a.seed is None else a.seed; n = cfg["n_cells_predict"] if a.n_cells is None else a.n_cells
-    rng = np.random.default_rng(seed)
-    start = min(cfg["anchor_days"], key=lambda d: cfg["_t"][d]); ea = emb[tp == start]
-    ea = ea[rng.choice(len(ea), min(n, len(ea)), replace=False)]            # same start-cell rule as stage_predict
-    want = {float(cfg["_t"][d]): d for d in cfg["predict_days"]}
-    for t in cfg["predict_t"]:
-        want.setdefault(float(t), None)
-    print(f"generating from '{start}' with {os.path.basename(ck)}; {len(ea)} cells per time; seed {seed}")
-    X, draws, obs = [], [], []
-    for k, t in enumerate(sorted(want)):
-        if not (0.0 <= t <= 1.0):
-            raise SystemExit(f"ERROR: requested t={t} is outside [0,1]; the SDE was only trained between the first and last anchor.")
-        th.manual_seed(seed * 1000 + k)
-        x = sp._predict_at(adapter, decoder, sde, ea, cfg["_t"][start], t, cfg, dev, mode="sample").astype(np.float32)
-        lbl = want[t] or next((d for d, v in cfg["_t"].items() if abs(v - t) < 1e-3), None)
+    rng = np.random.default_rng(seed); want = sp._requested_times(cfg); start_idx = {}
+    print(f"checkpoint {os.path.basename(ck)}; seed {seed}; one draw per cell, not rounded")
+    X, obs = [], []
+    for t in sorted(want):
+        st = sp._start_anchor(cfg, t)
+        if st not in start_idx: start_idx[st] = sp._start_cells(tp, st, n, rng)
+        idx = start_idx[st]
+        with th.no_grad():                                                   # seeds as in the paper's scorer: 1000 + seed before the integration, 7000 + seed before decoding
+            z0 = adapter(th.from_numpy(emb[idx]).to(dev))
+            th.manual_seed(1000 + seed); np.random.seed(1000 + seed)
+            z = sp.integrate(sde, z0, cfg["_t"][st], t, cfg["sde_int_steps"])
+            th.manual_seed(7000 + seed)
+            x = np.vstack([sp.ziln_sample(decoder, z[i:i + 1000]).cpu().numpy() for i in range(0, len(idx), 1000)]).astype(np.float32)
+        lbl = want[t] or next((d for d, v in cfg["_t"].items() if abs(v - t) < 1e-6), None)
         role = "prediction" if lbl is None or (tp == lbl).sum() == 0 else ("anchor" if lbl in cfg["anchor_days"] else "held_out")
-        c = np.rint(x); det = (c > 0).mean(0)
-        line = (f"  t={t:.4f}  {role:10s} {x.shape[0]} cells | per cell: median total {np.median(c.sum(1)):.0f}, "
-                f"median genes detected {np.median((c > 0).sum(1)):.0f}")
+        line = (f"  time {t * cfg['_tmax']:g}  {role:10s} from {st}: {x.shape[0]} cells | per cell: median total {np.median(x.sum(1)):.0f}, "
+                f"median genes detected {np.median((x > 0).sum(1)):.0f}")
         if role != "prediction":
-            M = C[tp == lbl]; dm = (M > 0).mean(0)
+            M = C[tp == lbl]
             line += (f" | measured '{lbl}': {np.median(M.sum(1)):.0f}, {np.median((M > 0).sum(1)):.0f}; "
-                     f"detection fraction differs by {100 * np.abs(det - dm).mean():.1f} points per gene on average")
+                     f"detection fraction differs by {100 * np.abs((x > 0).mean(0) - (M > 0).mean(0)).mean():.1f} points per gene on average")
         print(line, flush=True)
-        X.append(sps.csr_matrix(c.astype(np.int32))); draws.append(sps.csr_matrix(x))
-        obs += [{"t": t, "time_point": "" if lbl is None else str(lbl), "role": role}] * x.shape[0]
-    out = ad.AnnData(X=sps.vstack(X).tocsr(), obs=pd.DataFrame(obs, index=[f"gen{i}" for i in range(len(obs))]), var=pd.DataFrame(index=genes))
-    out.layers["draw"] = sps.vstack(draws).tocsr()
-    out.uns["celllapse_generate"] = {"decode": "one zero-inflated log-normal draw per cell (stack_pipeline.ziln_sample), rounded to the nearest integer in X",
-                                     "sde_ckpt": os.path.basename(ck), "start_time_point": str(start), "seed": int(seed),
+        X.append(sps.csr_matrix(x))
+        obs.append(pd.DataFrame({"time": t * cfg["_tmax"], "t": t, "time_point": "" if lbl is None else str(lbl), "role": role,
+                                 "start_time_point": str(st), "start_cell": cells[idx]}))
+    obs = pd.concat(obs, ignore_index=True); obs.index = [f"gen{i}" for i in range(len(obs))]
+    out = ad.AnnData(X=sps.vstack(X).tocsr(), obs=obs, var=pd.DataFrame(index=genes))
+    r = out.X.copy(); r.data = np.rint(r.data); r.eliminate_zeros(); out.layers["rounded"] = r
+    out.uns["celllapse_generate"] = {"decode": "one zero-inflated log-normal draw per cell (ziln_sample, clamp 200), not rounded",
+                                     "start_rule": "measured cells of the nearest preceding training time point",
+                                     "sde_ckpt": os.path.basename(ck), "sde_int_steps": int(cfg["sde_int_steps"]), "seed": int(seed),
                                      "anchors": [str(d) for d in cfg["anchor_days"]], "held_out": [str(d) for d in cfg["validate_on"]],
-                                     "t_mapping": json.dumps({str(k): float(v) for k, v in cfg["_t"].items()}), "written": time.strftime("%Y-%m-%d %H:%M")}
+                                     "written": time.strftime("%Y-%m-%d %H:%M")}
     f = a.out or os.path.join(P["results"], "generated_cells.h5ad"); os.makedirs(os.path.dirname(f), exist_ok=True); out.write_h5ad(f)
     print(f"wrote {f}: {out.n_obs} cells x {out.n_vars} genes, {100 * (1 - out.X.nnz / (out.n_obs * out.n_vars)):.1f}% zeros")
 

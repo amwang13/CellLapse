@@ -21,7 +21,7 @@ License: MIT
 | --- | --- |
 | **You give it** | An `.h5ad` with raw counts and a column saying when each cell was collected. Two sequenced time points is the minimum. |
 | **You do not give it** | Cell-type labels, lineage labels, marker genes. None are used, so the cell composition of a generated day is an **output**, not something you put in. |
-| **You get back** | `generated_cells.h5ad`: generated cells for each time you asked for, as counts with zeros over the full output gene set. Also `predicted.h5ad` (mean expression per gene and time), per-gene tables and a held-out check with a pass/fail number. |
+| **You get back** | `generated_cells.h5ad`: generated cells for each time you asked for, on the scale of counts and with zeros, over the full output gene set. Also `predicted.h5ad` (mean expression per gene and time), per-gene tables and a held-out check. |
 | **It costs** | One GPU training run per time course. Generating days afterwards is cheap. Redrawing the paper's figures needs no GPU and no download. |
 
 ### What it is good for
@@ -84,9 +84,8 @@ len(d[pub]), len(ex), (ex["favours"] == "CellLapse").sum()
 
 ### 3. Run it on your own time course
 
-**Read [docs/own_data.md](docs/own_data.md) first** — it is the step-by-step walkthrough: what your
-AnnData has to contain, every config field, what each stage writes, how to read the held-out check,
-and what each error message means. The short version:
+**Read [docs/own_data.md](docs/own_data.md) first** — it is the step-by-step walkthrough. The
+short version:
 
 ```bash
 pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu   # or your CUDA build
@@ -94,46 +93,43 @@ pip install -r requirements-train.txt
 
 python fetch_base.py                              # the frozen Stack-Large encoder, 2.6 GB, once
 python check_my_data.py mydata.h5ad --time_column day --write_config my_config.yaml
-# open my_config.yaml and fill in the fields it marks
-python celllapse/stack_pipeline.py --config my_config.yaml
+python celllapse/stack_pipeline.py --config my_config.yaml      # encode, train, check
+python celllapse/generate_cells.py --config my_config.yaml      # the generated cells
 ```
 
-`check_my_data.py` reports `BLOCK` / `WARN` / `OK` for everything the pipeline needs. **Three of the
-problems it catches are otherwise silent**, and all three produce a run that finishes and means
-nothing:
+**This path runs the recipe of the paper, not a lighter variant of it.** The model, the losses
+and the training loops are imported from `celllapse/paper/stack_pipeline.py`, the file the
+paper's results were produced with, and `python tests/test_paper_recipe.py` checks that the
+pipeline and the paper's training script end with identical weights.
 
-- a `.raw` inside the object makes the encoder read `.raw.X` instead of the arrays your config names;
-- an `obs['organism']` not spelled exactly `Homo sapiens` stops the encoder with a message that does
-  not name the column;
-- mouse symbols match human ones once both sides are uppercased, so a mouse object trains to
-  completion on a human-trained encoder and the embeddings are meaningless.
+| | The paper, and the default here |
+| --- | --- |
+| Input | One matrix: raw integer counts. The encoder and the decoder both read it. |
+| Encoding | Every cell; first and last time point as the context of every other one. |
+| Training | 40,000 + 40,000 steps; the SDE is trained between adjacent training time points. |
+| Checkpoint | Step 40,000. Held-out time points are scored and never choose anything. |
+| Generating a time | From the measured cells of the nearest preceding training time point, one draw per cell, not rounded. |
+| Labels | None are used. Cell composition is an output. |
 
-`--write_config` fills in your layers, time column and times, and the config it writes already
-carries `ziln_dir`. If you instead start from the bare template
-(`python celllapse/stack_pipeline.py --make_config`), add that one line yourself:
-`ziln_dir: ./celllapse`. Without it the run stops with `ziln_calib_model.py not found`.
+`check_my_data.py` reports `BLOCK` / `WARN` / `OK` for everything the pipeline needs. One problem
+it catches is otherwise silent: mouse symbols match human ones once both sides are uppercased,
+so a mouse object trains to completion on a human-trained encoder and the embeddings are
+meaningless.
 
-The five stages are `encode, train, sde, validate, predict`; `--only` runs a subset. Validation
-scores every checkpoint on the time points you held out and picks one. **Read that number before you
-use anything**: held-out Pearson at or above `0.80` is usable, below `0.60` is not. Outputs land in
-`<output_dir>/results/`: `predicted.h5ad`, `gene_means_by_time.csv`, `measured_means.csv`,
-`per_gene_heldout_error.csv`.
+The config it writes holds out one time point in the middle of the course, so the first run
+ends with a check. Once the check passes, train again on every sequenced time point
+(`validate_on: []`) and generate from that model. The paper trains three seeds (42, 43, 44).
 
-`predicted.h5ad` holds the decoder's mean profile for every cell and is for average curves: a mean
-is positive for every gene in every cell. For the cells themselves, as counts with zeros, run one
-more command on the finished run:
+`generated_cells.h5ad` holds one draw per cell with the sampler behind the paper's single-cell
+results: zeros and positive values on the scale of counts in `X`, not rounded; the time,
+the role (`anchor`, `held_out` or `prediction`), and the measured cell each generated cell
+started from in `obs`. Normalise, cluster and test it as you would a sequenced sample.
+`predicted.h5ad` holds the decoder's mean profile and is for average curves only.
 
-```bash
-python celllapse/generate_cells.py --config stack_config_template.yaml
-```
-
-It draws one profile per cell with the sampler behind the paper's single-cell results and writes
-`results/generated_cells.h5ad`: integer counts in `X`, the draws before rounding in
-`layers["draw"]`, and `obs["role"]` marking each cell as `anchor`, `held_out` or `prediction`.
-Normalise, cluster and test it as you would a sequenced sample.
-
-Uneven spacing is handled — times are mapped onto [0, 1] proportionally, so D0 / D3 / D14 / D21
-becomes 0 / 0.143 / 0.667 / 1.
+> **If you ran this path before December 23, 2026:** it used settings that differed from the
+> paper (encoder input, encoder context, step counts, which time points the SDE was trained
+> between, checkpoint choice, start cells, rounding). Rerun. The list is at the end of
+> [docs/own_data.md](docs/own_data.md).
 
 ---
 
@@ -172,7 +168,9 @@ Two terms used throughout:
 
 | Path | Contents |
 | --- | --- |
-| `celllapse/` | The model: encoding, training, generation, the count decoder, the scoring code. |
+| `celllapse/` | The pipeline for your own data (`stack_pipeline.py`, `generate_cells.py`) and the count decoder. |
+| `celllapse/paper/` | The paper's own scripts, unedited, and the engine file every result was produced with. The pipeline imports that engine. |
+| `tests/` | `test_paper_recipe.py`: the pipeline against the paper's training and generation code. |
 | `figures/scripts/` | 65 Python files: `run_figure.py`, the 34 reached from a published figure through `figure_map.tsv`, and 30 upstream analyses that wrote intermediate tables or drew earlier versions of a panel. |
 | `figures/specs/` | Layout specs for the four composed figures. |
 | `figures/source_data/` | One folder per figure, holding the numbers plotted in it. |
@@ -191,12 +189,14 @@ Two terms used throughout:
 
 | File | What it does |
 | --- | --- |
-| `interp_common.py` | Datasets, sequenced days, seeds, the step grid, the fold gene rule. |
-| `encode_modeC.py` | Encodes measured cells with the frozen encoder. |
-| `stack_pipeline.py` | End-to-end pipeline for a new time course: encode, train, integrate, validate, predict. |
-| `interp_train_r1.py` | Trains the adapter, the SDE and the decoder for one fold. |
+| `stack_pipeline.py` | The pipeline for a new time course: encode, train, check, predict, with the paper's settings. |
+| `generate_cells.py` | Writes the generated cells of a trained run. |
 | `ziln_calib_model.py` | The zero-inflated log-normal count decoder. |
-| `interp_score2.py` | Generates a withheld day and computes every read-out in the paper. |
+| `paper/stack_pipeline.py` | The engine: model classes, losses, training loops, integrator, samplers. md5-pinned, never edited. |
+| `paper/interp_common.py` | Datasets, sequenced days, seeds, the step grid, the fold gene rule. |
+| `paper/encode_modeC.py` | Encodes measured cells with the frozen encoder. |
+| `paper/interp_train_r1.py` | Trains the adapter, the SDE and the decoder for one fold. |
+| `paper/interp_score2.py` | Generates a withheld day and computes every read-out in the paper. |
 
 </details>
 
@@ -261,12 +261,13 @@ public counts of that course and is not redistributed here:
 ```bash
 python fetch_weights.py --list                              # the 138 folds
 python fetch_weights.py --course blood_vessel --day 5       # three seeds, ~300 MB
-I2_TAG=_r1 python celllapse/interp_score2.py vasc 5 outer
+I2_TAG=_r1 python celllapse/paper/interp_score2.py vasc 5 outer
 ```
 
 `I2_TAG=_r1` selects the directories the published run wrote; without it the scorer looks in an
 empty tree. `fetch_weights.py` also places a copy of `stack_pipeline.py` under
-`CELLLAPSE_WORK/code/`, whose md5 the scorer checks against `PIPE_MD5` before it will run.
+`CELLLAPSE_WORK/code/`, taken from `celllapse/paper/`, whose md5 the scorer checks against
+`PIPE_MD5` before it will run.
 
 `encode_modeC.py` is published as it ran and takes the inner-ear course only (`assert DS == "ie"`);
 the blood-vessel embedding was carried over from the earlier round. It reads the encoder from

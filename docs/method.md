@@ -133,10 +133,11 @@ labelled cells. Nothing tells the model which cell should become which.
 
 ### Step counts
 
-The paper used 40,000 steps for each stage and selected the checkpoint on a **second** withheld
-day, never on the day being reconstructed. The config template ships lighter defaults —
-`adapter_steps: 20000`, `sde_steps: 10000` — so a first run on your own course finishes sooner.
-Raise them to the paper's budget for a final run.
+The paper used 40,000 steps for each stage. In the leave-one-day-out folds of the two organoid
+courses the checkpoint was selected on a **second** withheld day, never on the day being
+reconstructed; in every other design the checkpoint at step 40,000 was used, the step selected
+most often. The pipeline for your own data (`celllapse/stack_pipeline.py`) uses the same budget
+and the checkpoint at step 40,000, and never selects on a held-out time point.
 
 ---
 
@@ -217,14 +218,15 @@ encoder, adapter and decoder. It is an internal reference, not a published metho
 
 | Thing | File, symbol |
 | --- | --- |
-| Adapter | `celllapse/stack_pipeline.py`, `Adapter` |
-| Time embedding | `celllapse/stack_pipeline.py`, `sinusoidal_t_embed` |
-| SDE, drift and diffusion | `celllapse/stack_pipeline.py`, `BellSDE.f`, `BellSDE.g` |
-| Integration | `celllapse/stack_pipeline.py`, `integrate` |
+| Adapter | `celllapse/paper/stack_pipeline.py`, `Adapter` |
+| Time embedding | `celllapse/paper/stack_pipeline.py`, `sinusoidal_t_embed` |
+| SDE, drift and diffusion | `celllapse/paper/stack_pipeline.py`, `BellSDE.f`, `BellSDE.g` |
+| Integration | `celllapse/paper/stack_pipeline.py`, `integrate` |
 | Decoder | `celllapse/ziln_calib_model.py`, `ZILNCalibHead` |
 | Likelihood | `celllapse/ziln_calib_model.py`, `ziln_nll` |
-| Sampling, analytic mean | `celllapse/stack_pipeline.py`, `ziln_sample`, `ziln_mean` |
-| Stage 1 | `celllapse/stack_pipeline.py`, `stage_train` |
-| Stage 2 | `celllapse/stack_pipeline.py`, `stage_sde` |
-| Checkpoint selection | `celllapse/stack_pipeline.py`, `stage_validate` |
-| Generation | `celllapse/stack_pipeline.py`, `_predict_at`, `stage_predict` |
+| Sampling, analytic mean | `celllapse/paper/stack_pipeline.py`, `ziln_sample`, `ziln_mean` |
+| Stage 1 | `celllapse/paper/stack_pipeline.py`, `stage_train` |
+| Stage 2 | `celllapse/stack_pipeline.py`, `stage_sde` (the engine's loop restricted to adjacent days, as `celllapse/paper/interp_train_r1.py` does) |
+| Checkpoint | `celllapse/stack_pipeline.py`, `_final_ckpt` (last step); held-out check in `stage_validate` |
+| Generation | `celllapse/generate_cells.py`; start-day rule in `celllapse/stack_pipeline.py`, `_start_anchor` |
+| Encoding | `celllapse/stack_pipeline.py`, `_encode_modeC` |

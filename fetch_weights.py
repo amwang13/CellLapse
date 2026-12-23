@@ -12,7 +12,7 @@ different layout, so they are rearranged here rather than copied verbatim.
 Writes, for each fold, <work>/runs/<ds>_r1/<fold>/run_meta.json and
 <work>/runs/<ds>_r1/<fold>/runs/{adapter_decoder.pt, sde/sde_step######.pt}, and, for a
 withheld day, <work>/scores_r1/inner_<ds>_hold<day>.json carrying the SDE step the paper
-used. Set I2_TAG=_r1 when running celllapse/interp_score2.py so it looks in those
+used. Set I2_TAG=_r1 when running celllapse/paper/interp_score2.py so it looks in those
 directories.
 """
 import argparse, csv, hashlib, io, json, os, sys, urllib.request
@@ -73,14 +73,14 @@ def place_pipeline(work):
     """Copy stack_pipeline.py to <work>/code/, where interp_train_r1.py and interp_score2.py
     check its md5 against PIPE_MD5 before they will run."""
     here = os.path.dirname(os.path.abspath(__file__))
-    src = os.path.join(here, "celllapse", "stack_pipeline.py")
+    src = os.path.join(here, "celllapse", "paper", "stack_pipeline.py")
     if not os.path.exists(src):
-        print("note: celllapse/stack_pipeline.py not next to this script; skipping "
+        print("note: celllapse/paper/stack_pipeline.py not next to this script; skipping "
               "<work>/code/", file=sys.stderr)
         return
     want = None
     try:
-        for line in open(os.path.join(here, "celllapse", "interp_common.py")):
+        for line in open(os.path.join(here, "celllapse", "paper", "interp_common.py")):
             if line.startswith("PIPE_MD5"):
                 want = line.split('"')[1]
                 break
@@ -89,7 +89,7 @@ def place_pipeline(work):
     blob = open(src, "rb").read()
     got = hashlib.md5(blob).hexdigest()
     if want and got != want:
-        raise SystemExit(f"ERROR: celllapse/stack_pipeline.py has md5 {got}, but "
+        raise SystemExit(f"ERROR: celllapse/paper/stack_pipeline.py has md5 {got}, but "
                          f"interp_common.py declares PIPE_MD5 {want}. The scorer asserts "
                          f"they match; the checkout has been modified.")
     dest = os.path.join(work, "code", "stack_pipeline.py")
@@ -159,7 +159,7 @@ def main():
                       open(p, "w"), indent=1)
             print("wrote", p)
     print("\nNow run the scorer with I2_TAG=_r1, for example:\n"
-          f"  CELLLAPSE_WORK={a.work} I2_TAG=_r1 python celllapse/interp_score2.py "
+          f"  CELLLAPSE_WORK={a.work} I2_TAG=_r1 python celllapse/paper/interp_score2.py "
           f"{DS.get(a.course, a.course)} {a.day if a.day is not None else '<day>'} outer")
 
 

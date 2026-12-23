@@ -12,13 +12,13 @@ large object and does not need the file to fit in memory. It reports three level
     WARN   it will run, but the result is likely to be poor
     OK     nothing to do
 
-Three of the BLOCK cases are silent if you skip this check, so they are worth stating
-up front. The frozen Stack-Large encoder matches genes by UPPERCASED symbol, so mouse
-symbols (Sox2) match human ones (SOX2) and the run completes with meaningless
-embeddings. If the object carries .raw, the encoder reads .raw.X and .raw.var instead
-of the matrix the config names, so the careful counts/lognorm split is bypassed. And an
-obs column called organism whose value is not exactly "Homo sapiens" stops the encoder
-with an error that does not mention the column.
+One BLOCK case is silent if you skip this check, so it is worth stating up front. The
+frozen Stack-Large encoder matches genes by UPPERCASED symbol, so mouse symbols (Sox2)
+match human ones (SOX2) and the run completes with meaningless embeddings.
+
+The pipeline needs ONE matrix: raw integer counts. It feeds them to the encoder (which
+applies log1p itself) and to the count decoder, as in the paper. It builds the encoder's
+input object itself, so a .raw slot or an obs['organism'] column in your file is ignored.
 
 Standard library plus h5py and numpy. It does not import anndata, scanpy or torch.
 """
@@ -177,14 +177,10 @@ def main():
     if "raw" in f and "var" in f["raw"]:
         raw_names = index_names(f["raw"]["var"])
         n_raw = 0 if raw_names is None else len(raw_names)
-        say(BLOCK,
-            f"the object carries .raw ({n_raw:,} genes). The encoder reads .raw.X and "
-            f".raw.var and ignores the layer your config names.",
-            "import anndata as ad\n"
-            "a = ad.read_h5ad('your.h5ad'); a.raw = None\n"
-            "a.write_h5ad('your_noraw.h5ad')   # point input_h5ad at this")
+        say(OK, f"the object carries .raw ({n_raw:,} genes); the pipeline ignores it and reads "
+                f"the counts_layer the config names")
     else:
-        say(OK, "no .raw, so the encoder will read the layer the config names")
+        say(OK, "no .raw")
 
     # ---------------------------------------------------------------- 2. organism
     print("\n2. obs['organism']")
@@ -196,14 +192,13 @@ def main():
         human = int(cnt[vals == "Homo sapiens"].sum())
         shown = ", ".join(f"{v} ({c:,})" for v, c in zip(vals[:5], cnt[:5]))
         if human == 0:
-            say(BLOCK,
-                f"organism holds {shown} and no cell says exactly 'Homo sapiens'. The "
-                f"encoder stops with \"No Homo sapiens cells found\".",
-                "Either drop the column, or set it to the exact string:\n"
-                "a.obs['organism'] = 'Homo sapiens'")
+            say(WARN,
+                f"organism holds {shown} and no cell says 'Homo sapiens'. The encoder was "
+                f"trained on human cells; the pipeline will encode every cell regardless of "
+                f"this column, so make sure the cells are human.")
         elif human < n_obs:
             say(WARN, f"only {human:,} of {n_obs:,} cells say 'Homo sapiens'; the rest "
-                      f"are dropped before encoding ({shown})")
+                      f"are encoded all the same ({shown})")
         else:
             say(OK, "every cell says 'Homo sapiens'")
 
@@ -265,7 +260,7 @@ def main():
     if "layers" in f:
         for key in f["layers"]:
             cands[key] = f["layers"][key]
-    counts_pick = lognorm_pick = None
+    counts_pick = None
     for name, node in cands.items():
         p = matrix_probe(node)
         if p is None:
@@ -273,12 +268,11 @@ def main():
         nonint, mx, mn, seen = p
         sh = matrix_shape(node, n_obs, n_var)
         kind = []
-        if nonint <= 0.01 and mx > 25:
+        if nonint == 0 and mn >= 0 and mx >= 1:
             kind.append("integer counts")
             counts_pick = counts_pick or name
         if nonint > 0.01 and 0 <= mx <= 25:
-            kind.append("log1p(CP10K)")
-            lognorm_pick = lognorm_pick or name
+            kind.append("log-normalised (not used by the pipeline)")
         if mn < -1e-6:
             kind.append("has negatives -- scaled/z-scored, not usable")
         label = ", ".join(kind) if kind else "unclear"
@@ -286,22 +280,11 @@ def main():
               f"non-integer {100*nonint:5.1f}%   -> {label}")
 
     if counts_pick is None:
-        say(BLOCK, "no integer count matrix found. The ZILN decoder is a count model and "
-                   "cannot be trained on normalised values.",
+        say(BLOCK, "no raw integer count matrix found. The encoder and the count decoder both "
+                   "take raw counts; normalised or scaled values will not do.",
             "Keep the raw counts in a layer: a.layers['counts'] = raw_counts_matrix")
     else:
         say(OK, f"counts_layer: {counts_pick}")
-    if lognorm_pick is None:
-        say(BLOCK, "no log1p(CP10K) matrix found. The frozen encoder expects "
-                   "log-normalised input.",
-            "import scanpy as sc\n"
-            "a.X = a.layers['counts'].copy()\n"
-            "sc.pp.normalize_total(a, target_sum=1e4); sc.pp.log1p(a)")
-    else:
-        say(OK, f"lognorm_layer: {lognorm_pick}")
-    if counts_pick is not None and counts_pick == lognorm_pick:
-        say(BLOCK, "the same matrix was picked for both; the pipeline rejects that")
-
     # ---------------------------------------------------------------- 5. time
     print("\n5. Time column")
     obs_keys = [k for k in f["obs"] if not k.startswith("_")]
@@ -341,9 +324,12 @@ def main():
             levels = list(vals)
             print(f"   using '{col_name}': " +
                   ", ".join(f"{v} ({c:,})" for v, c in zip(vals, cnt)))
-            if len(vals) < 3:
-                say(BLOCK, f"'{col_name}' has {len(vals)} time points. Two anchors leave "
-                           f"nothing held out to score the model on; you need at least three.")
+            if len(vals) < 2:
+                say(BLOCK, f"'{col_name}' has {len(vals)} time point. The model needs at least two.")
+            elif len(vals) == 2:
+                say(WARN, f"'{col_name}' has 2 time points. The model can be trained and will "
+                          f"generate the times in between, but with no third sequenced time "
+                          f"point nothing can be held out to check it.")
             else:
                 say(OK, f"{len(vals)} time points in '{col_name}'")
             thin = [(v, c) for v, c in zip(vals, cnt) if c < 500]
@@ -364,7 +350,7 @@ def main():
         print(f"Ready to run. {nw} warning(s) above are worth reading.")
 
     # ---------------------------------------------------------------- config
-    if levels and counts_pick and lognorm_pick:
+    if levels and counts_pick:
         import re as _re
 
         def num(s):
@@ -384,30 +370,39 @@ def main():
         def q(v):
             return "'" + str(v).replace("'", "''") + "'"
         tp = "\n".join(f"  {q(v)}: {times[v]:g}" for v in order)
-        anchors = [order[0], order[-1]]
-        held = [v for v in order if v not in anchors]
+        # Hold out ONE interior time point, the one nearest the middle of the course, and train
+        # on every other one. The first and last time point are always trained on.
+        held = []
+        if len(order) >= 3:
+            mid = (times[order[0]] + times[order[-1]]) / 2
+            held = [min(order[1:-1], key=lambda v: (abs(times[v] - mid), times[v]))]
+        anchors = [v for v in order if v not in held]
         here = os.path.dirname(os.path.abspath(__file__))
         cfg = f"""# written by check_my_data.py -- {note}
 input_h5ad: {os.path.abspath(a.h5ad)}
 counts_layer: {counts_pick}
-lognorm_layer: {lognorm_pick}
 time_column: {col_name}
 time_points:
 {tp}
 anchor_days: [{', '.join(q(x) for x in anchors)}]
 validate_on: [{', '.join(q(x) for x in held)}]
 predict_days: [{', '.join(q(x) for x in held)}]
-predict_t: [0, 0.25, 0.5, 0.75, 1.0]
+predict_times: []        # real times to generate, in the unit of time_points, e.g. [4, 5, 6]
 output_dir: ./run_mydata
 stack_ckpt: ./Stack-Large/bc_large.ckpt
 stack_genes: ./Stack-Large/basecount_1000per_15000max.pkl
 ziln_dir: {os.path.join(here, 'celllapse')}
-cells_per_timepoint: 2000
+# the lines below are the settings of the paper
+cells_per_timepoint: 0
 min_frac_cells_expressed: 0.01
-adapter_steps: 20000
-sde_steps: 10000
+adapter_steps: 40000
+sde_steps: 40000
 sde_save_every: 2000
-n_cells_predict: 600
+n_cells_predict: 6000
+seed: 42
+# This config holds out one time point so the run ends with a check. Once the check passes,
+# set  validate_on: []  and add that time point to anchor_days, then rerun, so the final model
+# is trained on every sequenced time point. The paper reports three seeds: 42, 43, 44.
 """
         print(f"\nConfig ({note}):\n")
         print(cfg)
