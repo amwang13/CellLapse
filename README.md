@@ -107,8 +107,8 @@ pipeline and the paper's training script end with identical weights.
 | Input | One matrix: raw integer counts. The encoder and the decoder both read it. |
 | Encoding | Every cell; first and last time point as the context of every other one. |
 | Training | 40,000 + 40,000 steps; the SDE is trained between adjacent training time points. |
-| Checkpoint | Step 40,000. Held-out time points are scored and never choose anything. |
-| Generating a time | From the measured cells of the nearest preceding training time point, one draw per cell, not rounded. |
+| Checkpoint | Step 40,000, the paper's rule wherever no second time point is withheld for selection. Held-out time points are scored and never choose anything. |
+| Generating a time | From the measured cells of the nearest preceding training time point (the same cells for every seed), one draw per cell, not rounded. |
 | Labels | None are used. Cell composition is an output. |
 
 `check_my_data.py` reports `BLOCK` / `WARN` / `OK` for everything the pipeline needs. One problem
@@ -267,11 +267,15 @@ I2_TAG=_r1 python celllapse/paper/interp_score2.py vasc 5 outer
 `I2_TAG=_r1` selects the directories the published run wrote; without it the scorer looks in an
 empty tree. `fetch_weights.py` also places a copy of `stack_pipeline.py` under
 `CELLLAPSE_WORK/code/`, taken from `celllapse/paper/`, whose md5 the scorer checks against
-`PIPE_MD5` before it will run.
+`PIPE_MD5` before it will run, and, when `CELLLAPSE_DATA` is set, a copy of `ziln_calib_model.py`
+under `CELLLAPSE_DATA/differentiation/scripts/`, where the paper's scripts look for it.
 
 `encode_modeC.py` is published as it ran and takes the inner-ear course only (`assert DS == "ie"`);
 the blood-vessel embedding was carried over from the earlier round. It reads the encoder from
-`CELLLAPSE_DATA/stack_model/`. One read-out, the induction-window panels, also imports
+`CELLLAPSE_DATA/stack_model/` and writes `emb_modeC_cpu.npy` or `emb_modeC_cuda.npy`, which has
+to be renamed `emb_modeC.npy` for the scorer. `interp_train_r1.py` trains the SDE only and
+reuses the adapter and decoder of the earlier run of the same fold; scoring a published fold
+does not need it. One read-out, the induction-window panels, also imports
 `stack_protocol_model` from `CELLLAPSE_DATA`.
 
 </details>

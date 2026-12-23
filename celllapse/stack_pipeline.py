@@ -75,7 +75,7 @@ STACK_DIM, Z_DIM, DECODE_CLAMP = engine.STACK_DIM, engine.Z_DIM, engine.DECODE_C
 log, paths, _dev = engine.log, engine.paths, engine._dev
 Adapter, BellSDE, integrate = engine.Adapter, engine.BellSDE, engine.integrate
 ziln_sample, ziln_mean = engine.ziln_sample, engine.ziln_mean
-_load_cache, stage_train, _load_adapter = engine._load_cache, engine.stage_train, engine._load_adapter
+_load_cache, _engine_stage_train, _load_adapter = engine._load_cache, engine.stage_train, engine._load_adapter
 _sde_ckpts, _load_sde, _predict_at = engine._sde_ckpts, engine._load_sde, engine._predict_at
 
 TEMPLATE = """\
@@ -170,9 +170,23 @@ def load_config(path):
     missing = [k for k in need if k not in cfg or cfg[k] in (None, "")]
     if missing:
         raise SystemExit(f"ERROR: config is missing required fields: {missing}")
+    # Labels are matched against obs[time_column].astype(str), so every label is a string here,
+    # whether or not the YAML quoted it.
+    cfg["time_points"] = {str(k): v for k, v in cfg["time_points"].items()}
+    for k in ("anchor_days", "validate_on", "predict_days"):
+        cfg[k] = [str(x) for x in (cfg.get(k) or [])]
     tp = cfg["time_points"]
     if len(tp) < 2:
         raise SystemExit("ERROR: time_points needs at least 2 entries")
+    try:
+        vals = [float(v) for v in tp.values()]
+    except (TypeError, ValueError):
+        raise SystemExit(f"ERROR: time_points values must be numbers; got {list(tp.values())}")
+    if not all(np.isfinite(vals)):
+        raise SystemExit(f"ERROR: time_points values must be finite; got {vals}")
+    if len(set(vals)) != len(vals):
+        raise SystemExit(f"ERROR: two time_points have the same time value: {tp}. Each sequenced "
+                         f"time point needs its own time.")
     order = sorted(tp, key=lambda k: float(tp[k]))
     lo, hi = float(tp[order[0]]), float(tp[order[-1]])
     if hi == lo:
@@ -237,6 +251,7 @@ def load_config(path):
     if not os.path.exists(os.path.join(cfg["ziln_dir"], "ziln_calib_model.py")):
         raise SystemExit(f"ERROR: ziln_calib_model.py not found in ziln_dir={cfg['ziln_dir']}. "
                          f"It ships next to this file -- leave ziln_dir unset unless you moved it.")
+    _requested_times(cfg)        # refuse a time outside the sequenced range before anything runs
     return cfg
 
 
@@ -332,21 +347,33 @@ def stage_encode(cfg, P, lf):
     else:
         raise SystemExit(f"ERROR: counts_layer='{name}' is neither 'X' nor a layer. "
                          f"Layers present: {list(a.layers)}")
-    probe = M[:200]
-    probe = probe.toarray() if hasattr(probe, "toarray") else np.asarray(probe)
-    frac_noninteger = float(np.mean(np.abs(probe - np.round(probe)) > 1e-6))
-    log(f"  counts_layer='{name}': {100*frac_noninteger:.1f}% non-integer values", lf)
-    if frac_noninteger > 0.01:
-        raise SystemExit("ERROR: counts_layer is not integer counts. The encoder and the count "
-                         "decoder both take raw counts; normalised, scaled or SCT values will "
-                         "not do. Point counts_layer at the raw integer matrix.")
+    vals = M.data if hasattr(M, "data") and hasattr(M, "indptr") else np.asarray(M)
+    bad = None
+    if not np.isfinite(vals).all():
+        bad = "it holds NaN or infinite values"
+    elif vals.size and float(vals.min()) < 0:
+        bad = "it holds negative values"
+    elif not np.array_equal(vals, np.rint(vals)):
+        bad = f"{100 * float(np.mean(vals != np.rint(vals))):.1f}% of its stored values are not integers"
+    if bad:
+        raise SystemExit(f"ERROR: counts_layer='{name}' is not raw counts: {bad}. The encoder and "
+                         f"the count decoder both take raw integer counts; normalised, scaled or "
+                         f"SCT values will not do. Point counts_layer at the raw integer matrix.")
+    log(f"  counts_layer='{name}': non-negative integers throughout", lf)
+    import io
+    back = pd.read_csv(io.StringIO("tp\n" + "\n".join(cfg["_order"]) + "\n"))["tp"].astype(str).tolist()
+    if back != list(cfg["_order"]) or any(("," in w or "\n" in w or '"' in w) for w in cfg["_order"]):
+        raise SystemExit(f"ERROR: the time point labels {cfg['_order']} do not survive being written "
+                         f"to the cache as text (read back as {back}). Give them names that are not "
+                         f"bare numbers with leading zeros or decimals, for example D01, D02.")
 
     rng = np.random.RandomState(cfg["seed"])
     keep = []
     for w in cfg["_order"]:
         idx = np.where(lab_all == w)[0]
         if len(idx) < 500:
-            log(f"  WARNING: {w} has only {len(idx)} cells (<500).", lf)
+            log(f"  WARNING: {w} has only {len(idx)} cells (<500). The paper's time points hold "
+                f"thousands; expect a noisier result.", lf)
         cpt = int(cfg["cells_per_timepoint"])
         keep.append(np.sort(rng.choice(idx, cpt, replace=False)) if 0 < cpt < len(idx) else idx)
     keep = np.concatenate(keep)
@@ -396,7 +423,8 @@ def stage_encode(cfg, P, lf):
     json.dump({"genes": genes, "emb_dim": int(emb.shape[1]),
                "t_mapping": cfg["_t"], "anchors": cfg["anchor_days"],
                "validate_on": cfg["validate_on"], "encoder_input": "raw counts",
-               "encoder_context": "first and last time point (Mode C)"},
+               "encoder_context": "first and last time point (Mode C)",
+               "made_with": _fingerprint(cfg, "encode")},
               open(P["genes"], "w"), indent=1)
     log(f"  cached -> {P['cache']}", lf)
 
@@ -453,23 +481,93 @@ def stage_sde(cfg, P, lf):
                      "step": step + 1}, p_)
             saved.append(p_)
     log(f"  final sinkhorn {np.mean(win[-1000:]):.4f} | {len(saved)} checkpoints", lf)
-    log("  The checkpoint at the last step is the one used, as in the paper.", lf)
+    log("  The checkpoint at the last step is the one used.", lf)
+    fp = _fingerprint(cfg, "sde"); fp["adapter_md5"] = _md5(P["adapter"])
+    json.dump(fp, open(_fp_file(P, "sde"), "w"), indent=1)
+
+
+_FP_KEYS = {"encode": ("input_h5ad", "counts_layer", "time_column", "cells_per_timepoint",
+                       "min_frac_cells_expressed", "max_genes"),
+            "train": ("seed", "adapter_steps", "adapter_batch", "lr"),
+            "sde": ("seed", "sde_steps", "sde_batch", "sde_int_steps", "lr")}
+
+
+def _fingerprint(cfg, stage):
+    """What a stage's output depends on. Stored beside the output and compared before reuse."""
+    fp = {"anchors": list(cfg["anchor_days"]), "validate_on": list(cfg["validate_on"]),
+          "t_mapping": {k: round(float(v), 9) for k, v in cfg["_t"].items()}}
+    fp.update({k: cfg[k] for k in _FP_KEYS[stage]})
+    return fp
+
+
+def _md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 22), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _fp_file(P, stage):
+    return os.path.join(os.path.dirname(P["adapter"]), f"{stage}_made_with.json")
+
+
+def _check_made_with(cfg, P, upto):
+    """Stop if the cache or the trained model in output_dir was made with another config.
+
+    Without this, a changed config would silently reuse an embedding, a gene set, an adapter or
+    an SDE that belong to a different run, and the stages after it would still finish."""
+    def differ(stage, have):
+        want = _fingerprint(cfg, stage)
+        d = [k for k in want if have.get(k) != want[k]]
+        if d:
+            raise SystemExit(
+                f"ERROR: the {stage} output in {cfg['output_dir']} was made with a different "
+                f"config (differs in: {', '.join(d)}). Rerun from the {stage} stage, or give this "
+                f"config its own output_dir.")
+    old = ("ERROR: {} in {} was written by an earlier version of this pipeline, which did not "
+           "follow the recipe of the paper. Rerun all stages in a new output_dir.")
+    if "encode" in upto and os.path.exists(P["genes"]):
+        info = json.load(open(P["genes"]))
+        if "made_with" not in info:
+            raise SystemExit(old.format("the cache", cfg["output_dir"]))
+        differ("encode", info["made_with"])
+    for stage in ("train", "sde"):
+        if stage in upto and os.path.exists(P["adapter"] if stage == "train" else P["sde_dir"]):
+            if not os.path.exists(_fp_file(P, stage)):
+                raise SystemExit(old.format(f"the {stage} output", cfg["output_dir"]))
+            have = json.load(open(_fp_file(P, stage)))
+            differ(stage, have)
+            dep = {"train": ("genes", P["genes"]), "sde": ("adapter", P["adapter"])}[stage]
+            if have.get(f"{dep[0]}_md5") != _md5(dep[1]):
+                raise SystemExit(
+                    f"ERROR: the {stage} output in {cfg['output_dir']} was trained on a different "
+                    f"{'cache' if stage == 'train' else 'adapter and decoder'} than the one now "
+                    f"there. Rerun from the {stage} stage.")
+
+
+def stage_train(cfg, P, lf):
+    """Adapter and count decoder: the engine's own training stage, unchanged."""
+    _engine_stage_train(cfg, P, lf)
+    fp = _fingerprint(cfg, "train"); fp["genes_md5"] = _md5(P["genes"])
+    json.dump(fp, open(_fp_file(P, "train"), "w"), indent=1)
 
 
 def _final_ckpt(cfg, P):
-    """The checkpoint the paper uses: the one saved at the last configured SDE step."""
+    """The checkpoint used: the one saved at the last configured SDE step."""
     p = os.path.join(P["sde_dir"], f"sde_step{int(cfg['sde_steps']):06d}.pt")
     if not os.path.exists(p):
         raise SystemExit(f"ERROR: {p} missing -- run the sde stage to its last step "
                          f"(sde_steps: {cfg['sde_steps']}).")
+    _check_made_with(cfg, P, ("encode", "train", "sde"))
     return p
 
 
 def _load_cells(P):
     """Barcodes of the cached cells, in the row order of the cache."""
     import pandas as pd
-    m = pd.read_csv(P["meta"])
-    return m["cell"].astype(str).values if "cell" in m else np.array([f"cell{i}" for i in range(len(m))])
+    m = pd.read_csv(P["meta"], dtype=str, keep_default_na=False)
+    return m["cell"].values if "cell" in m else np.array([f"cell{i}" for i in range(len(m))])
 
 
 def _start_anchor(cfg, t):
@@ -480,10 +578,18 @@ def _start_anchor(cfg, t):
     return max(c, key=lambda d: cfg["_t"][d])
 
 
-def _start_cells(tp, day, n, rng):
-    """Row indices of the start cells: every measured cell of `day`, or n of them at random."""
-    idx = np.where(tp == day)[0]
-    return np.sort(rng.choice(idx, n, replace=False)) if 0 < n < len(idx) else idx
+START_SEED = 1234     # fixed, as in the paper's scorer: the start cells do not depend on the training seed
+
+
+def _start_cells(cfg, tp, day, n):
+    """Row indices of the start cells: every measured cell of `day`, or n of them.
+
+    As in the paper's scorer (paper/interp_score2.py): one RandomState(1234) stream permutes the
+    cells of each time point in time order, and the last n of a time point's permutation are
+    used. Models trained with different seeds therefore start from the same measured cells."""
+    rs = np.random.RandomState(START_SEED)
+    perm = {d: rs.permutation(np.where(tp == d)[0]) for d in cfg["_order"]}
+    return np.sort(perm[day][-n:]) if 0 < n < len(perm[day]) else np.sort(perm[day])
 
 
 def _requested_times(cfg):
@@ -493,6 +599,8 @@ def _requested_times(cfg):
         if d not in cfg["_t"]:
             raise SystemExit(f"ERROR: predict_days has '{d}', which is not in time_points. "
                              f"To ask for an unmeasured time, put it in predict_times.")
+        want[float(cfg["_t"][d])] = d
+    for d in cfg["validate_on"]:         # a held-out time point is always generated, so it can be compared
         want[float(cfg["_t"][d])] = d
     lo = cfg["_tmin"] / cfg["_tmax"]
     for x in cfg["predict_times"]:
@@ -524,11 +632,10 @@ def stage_validate(cfg, P, lf):
     dev = _dev()
     emb, C, tp, info = _load_cache(P)
     adapter, decoder, _ = _load_adapter(cfg, P, dev)
-    rng = np.random.default_rng(cfg["seed"])
     # Each held-out time point is generated from the measured cells of the nearest preceding
     # training time point, as in the paper.
     src = {d: _start_anchor(cfg, cfg["_t"][d]) for d in cfg["validate_on"]}
-    ea_of = {s_: emb[_start_cells(tp, s_, cfg["n_cells_predict"], rng)] for s_ in sorted(set(src.values()))}
+    ea_of = {s_: emb[_start_cells(cfg, tp, s_, cfg["n_cells_predict"])] for s_ in sorted(set(src.values()))}
     for d in cfg["validate_on"]:
         log(f"  {d} is generated from {src[d]} ({len(ea_of[src[d]])} cells)", lf)
     # A correlation over every gene is inflated by the many genes that barely move:
@@ -540,6 +647,11 @@ def stage_validate(cfg, P, lf):
     log(f"  scoring on {int(dyn.sum())} dynamic genes of {len(dyn)} "
         f"(log1p range >= {max(0.25, float(np.percentile(span,90))*0.1):.2f}); "
         f"the all-gene number is reported alongside but is inflated by flat genes", lf)
+    if len(dyn) < 3:
+        raise SystemExit("ERROR: fewer than 3 output genes; nothing can be scored.")
+    if dyn.sum() < 3:
+        log("  WARNING: fewer than 3 genes change across the time points; scoring on all genes.", lf)
+        dyn = np.ones(len(dyn), dtype=bool)
     if dyn.sum() < 50:
         log("  WARNING: fewer than 50 dynamic genes -- almost nothing changes across your "
             "time points. Check that the time labels are right.", lf)
@@ -628,6 +740,8 @@ def stage_validate(cfg, P, lf):
         if d not in base_relerr:
             continue
         relB, ok_, span_d, mm_ = base_relerr[d]
+        if ok_.sum() < 3:
+            continue
         predM = _predict_at(adapter, decoder, sde_b, ea_of[src[d]], cfg["_t"][src[d]],
                             cfg["_t"][d], cfg, dev).mean(0)
         relM = np.abs(predM - mm_)[ok_] / span_d[ok_]
@@ -716,14 +830,13 @@ def stage_predict(cfg, P, sde_ck, lf):
     adapter, decoder, sd = _load_adapter(cfg, P, dev)
     sde = _load_sde(sde_ck, dev)
     genes = info["genes"]
-    rng = np.random.default_rng(cfg["seed"])
     want = _requested_times(cfg)
     ea_of = {}
     blocks, meta, scored = {}, [], {}
     for t in sorted(want):
         st = _start_anchor(cfg, t)
         if st not in ea_of:
-            ea_of[st] = emb[_start_cells(tp, st, cfg["n_cells_predict"], rng)]
+            ea_of[st] = emb[_start_cells(cfg, tp, st, cfg["n_cells_predict"])]
         pred = _predict_at(adapter, decoder, sde, ea_of[st], cfg["_t"][st], t, cfg, dev)
         blocks[t] = pred
         meta += [t] * pred.shape[0]
@@ -761,9 +874,7 @@ def stage_predict(cfg, P, sde_ck, lf):
         for d in cfg["validate_on"]:
             if d not in meas.columns:
                 continue
-            t = cfg["_t"][d]
-            col = min(means.columns, key=lambda c: abs(float(c.split("=")[1]) - t))
-            err += np.abs(means[col].values - meas[d].values)
+            err += np.abs(blocks[float(cfg["_t"][d])].mean(0) - meas[d].values)
         rel = np.where(rngv > 1e-3, err / np.maximum(rngv, 1e-9), np.nan)
         pd.DataFrame({"gene": genes, "measured_range": rngv,
                       "abs_error_heldout": err, "relative_error": rel}).to_csv(

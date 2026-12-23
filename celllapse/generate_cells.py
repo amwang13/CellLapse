@@ -14,6 +14,9 @@ proportion, is an output. Nothing is retrained.
 decoder for every cell. That object is for a gene's average curve over time only; a mean is
 positive for every gene in every cell. Use the file written here for anything that reads cells.
 
+Every time in predict_days and predict_times is generated, and so is every held-out time point
+of validate_on, so that it can be compared with the cells measured there.
+
 Output: `results/generated_cells.h5ad`
     X                       one draw per cell: exact zeros, or positive values on the scale of
                             counts. NOT rounded, as in the paper. Normalise it as you would counts.
@@ -37,7 +40,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("--n_cells", type=int, default=None, help="start cells per requested time (default: n_cells_predict of the config, 6000 in the paper; 0 = every cell of the start time point)")
-    ap.add_argument("--seed", type=int, default=None, help="sampling seed (default: seed of the config)")
+    ap.add_argument("--seed", type=int, default=None, help="seed of the SDE noise and of the decoder draw (default: seed of the config); the start cells do not depend on it")
     ap.add_argument("--device", default="cpu", help="cpu (default, as in the paper) or cuda")
     ap.add_argument("--out", default=None, help="output file (default: <output_dir>/results/generated_cells.h5ad)")
     a = ap.parse_args()
@@ -47,12 +50,12 @@ def main():
     emb, C, tp, info = sp._load_cache(P); genes = info["genes"]; cells = sp._load_cells(P)
     adapter, decoder, _ = sp._load_adapter(cfg, P, dev); sde = sp._load_sde(ck, dev)
     seed = cfg["seed"] if a.seed is None else a.seed; n = cfg["n_cells_predict"] if a.n_cells is None else a.n_cells
-    rng = np.random.default_rng(seed); want = sp._requested_times(cfg); start_idx = {}
+    want = sp._requested_times(cfg); start_idx = {}
     print(f"checkpoint {os.path.basename(ck)}; seed {seed}; one draw per cell, not rounded")
     X, obs = [], []
     for t in sorted(want):
         st = sp._start_anchor(cfg, t)
-        if st not in start_idx: start_idx[st] = sp._start_cells(tp, st, n, rng)
+        if st not in start_idx: start_idx[st] = sp._start_cells(cfg, tp, st, n)   # the same measured cells whatever the seed, as in the paper
         idx = start_idx[st]
         with th.no_grad():                                                   # seeds as in the paper's scorer: 1000 + seed before the integration, 7000 + seed before decoding
             z0 = adapter(th.from_numpy(emb[idx]).to(dev))
@@ -80,7 +83,7 @@ def main():
                                      "sde_ckpt": os.path.basename(ck), "sde_int_steps": int(cfg["sde_int_steps"]), "seed": int(seed),
                                      "anchors": [str(d) for d in cfg["anchor_days"]], "held_out": [str(d) for d in cfg["validate_on"]],
                                      "written": time.strftime("%Y-%m-%d %H:%M")}
-    f = a.out or os.path.join(P["results"], "generated_cells.h5ad"); os.makedirs(os.path.dirname(f), exist_ok=True); out.write_h5ad(f)
+    f = a.out or os.path.join(P["results"], "generated_cells.h5ad"); os.makedirs(os.path.dirname(os.path.abspath(f)), exist_ok=True); out.write_h5ad(f)
     print(f"wrote {f}: {out.n_obs} cells x {out.n_vars} genes, {100 * (1 - out.X.nnz / (out.n_obs * out.n_vars)):.1f}% zeros")
 
 

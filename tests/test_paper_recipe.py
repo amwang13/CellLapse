@@ -19,7 +19,8 @@ and checks that
   3. training on every ordered pair instead (the pre-fix behaviour) gives DIFFERENT weights, so
      check 2 would catch a regression;
   4. generate_cells.py starts each requested time from the nearest preceding training time
-     point, and its cells equal those of the paper's generation code (interp_score2.generate:
+     point, picks the start cells by the paper's rule (independent of the training seed), and
+     its cells equal those of the paper's generation code (interp_score2.generate:
      adapter -> SDE, seed 1000 + seed -> one ZILN draw per cell, seed 7000 + seed), unrounded.
 """
 import hashlib, json, os, subprocess, sys, tempfile
@@ -69,6 +70,7 @@ def worker(mode, out, cfg_path):
         import stack_pipeline as sp
         cfg = sp.load_config(cfg_path); P = sp.paths(cfg); lf = open(os.path.join(out, "pipeline.log"), "a")
         assert cfg["anchor_days"] == ["D2", "D9", "D20"], cfg["anchor_days"]
+        info = json.load(open(P["genes"])); info["made_with"] = sp._fingerprint(cfg, "encode"); json.dump(info, open(P["genes"], "w"))
         sp.stage_train(cfg, P, lf); sp.stage_sde(cfg, P, lf)
         return
     sys.path.insert(0, os.path.join(CL, "paper")); import stack_pipeline as sp          # the pinned engine, as the paper's scripts import it
@@ -136,7 +138,9 @@ def main():
     g = ad.read_h5ad(os.path.join(P["results"], "generated_cells.h5ad")); got = dict(zip(g.obs["time"].round(6), g.obs["start_time_point"]))
     assert got == {3.0: "D2", 5.0: "D2", 9.0: "D9", 15.0: "D9"}, got
     emb, C, tp, info = sp._load_cache(P); dev = th.device("cpu"); adapter, decoder, _ = sp.engine._load_adapter(cfg, P, dev); sde = sp.engine._load_sde(sp._final_ckpt(cfg, P), dev)
-    sel = (g.obs["time"].round(6) == 5.0).values; cells = sp._load_cells(P); idx = np.array([int(np.where(cells == c)[0][0]) for c in g.obs["start_cell"][sel]])
+    sel = (g.obs["time"].round(6) == 5.0).values; cells = sp._load_cells(P)
+    rs_ = np.random.RandomState(1234); perm = {d: rs_.permutation(np.where(tp == d)[0]) for d in sorted(TIMES, key=TIMES.get)}      # interp_score2.py, lines 19 and 103
+    idx = np.sort(perm["D2"][-250:]); assert list(cells[idx]) == list(g.obs["start_cell"][sel]), "start cells differ from the paper's rule"
     with th.no_grad():                                                                  # interp_score2.generate, written out
         z0 = adapter(th.from_numpy(emb[idx])); th.manual_seed(1000 + SEED); np.random.seed(1000 + SEED)
         z = sp.engine.integrate(sde, z0, 2.0 / 20.0, 5.0 / 20.0, 80); th.manual_seed(7000 + SEED)
@@ -144,6 +148,10 @@ def main():
     gx = g.X[sel].toarray(); d3 = float(np.abs(gx - x).max()); zf = float((gx == 0).mean()); nonint = float((np.abs(gx - np.rint(gx)) > 1e-6)[gx > 0].mean())
     print(f"4. generation: start points {got}; vs the paper's generation code max |difference| = {d3:.3g}; zeros {zf:.2f}; non-integer among positives {nonint:.2f}")
     assert d3 == 0.0 and zf > 0 and nonint > 0.5
+    c2 = cfg_path.replace(".yaml", "_changed.yaml"); open(c2, "w").write(open(cfg_path).read().replace("seed: 42", "seed: 43"))
+    r = subprocess.run([sys.executable, os.path.join(CL, "generate_cells.py"), "--config", c2], capture_output=True, text=True)
+    assert r.returncode != 0 and "different config" in (r.stdout + r.stderr), "a model trained with another seed was reused silently"
+    print("5. a run directory trained with another config is refused, not reused")
     print("ALL PASS")
 
 

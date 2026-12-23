@@ -97,6 +97,19 @@ def place_pipeline(work):
     with open(dest, "wb") as f:
         f.write(blob)
     print("placed", dest)
+    # The paper's scripts set ziln_dir to $CELLLAPSE_DATA/differentiation/scripts.
+    data = os.environ.get("CELLLAPSE_DATA")
+    zsrc = os.path.join(here, "celllapse", "ziln_calib_model.py")
+    if data and os.path.exists(zsrc):
+        zdst = os.path.join(data, "differentiation", "scripts", "ziln_calib_model.py")
+        if not os.path.exists(zdst):
+            os.makedirs(os.path.dirname(zdst), exist_ok=True)
+            with open(zdst, "wb") as f:
+                f.write(open(zsrc, "rb").read())
+            print("placed", zdst)
+    elif not data:
+        print("note: CELLLAPSE_DATA is not set; before scoring, copy celllapse/ziln_calib_model.py "
+              "to $CELLLAPSE_DATA/differentiation/scripts/")
 
 
 def main():

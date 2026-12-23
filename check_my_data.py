@@ -336,8 +336,8 @@ def main():
             if thin:
                 say(WARN, "fewer than 500 cells at " +
                           ", ".join(f"{v} ({c:,})" for v, c in thin[:6]) +
-                          "; those are subsampled with replacement, so their training "
-                          "cells are largely duplicates")
+                          ". The time points of the paper hold thousands of cells; expect a "
+                          "noisier result")
     f.close()
 
     # ---------------------------------------------------------------- verdict
@@ -354,8 +354,11 @@ def main():
         import re as _re
 
         def num(s):
-            hits = _re.findall(r"[\d.]+", str(s))
-            return float(hits[0]) if len(hits) == 1 else None
+            # exactly one plain non-negative number in the label: D7 -> 7, week_12.5 -> 12.5
+            hits = _re.findall(r"\d+(?:\.\d+)?", str(s))
+            if len(hits) != 1 or _re.search(r"\d[eE][-+]?\d", str(s)):
+                return None
+            return float(hits[0])
 
         order = sorted(levels, key=lambda s: (num(s) if num(s) is not None else 1e9, str(s)))
         if all(num(v) is not None for v in order) and len(set(num(v) for v in order)) == len(order):
@@ -369,6 +372,8 @@ def main():
         # integer 3 and never matches the string '3'.
         def q(v):
             return "'" + str(v).replace("'", "''") + "'"
+        sg = os.path.abspath(a.stack_genes)
+        ck = os.path.join(os.path.dirname(sg), "bc_large.ckpt")
         tp = "\n".join(f"  {q(v)}: {times[v]:g}" for v in order)
         # Hold out ONE interior time point, the one nearest the middle of the course, and train
         # on every other one. The first and last time point are always trained on.
@@ -379,9 +384,9 @@ def main():
         anchors = [v for v in order if v not in held]
         here = os.path.dirname(os.path.abspath(__file__))
         cfg = f"""# written by check_my_data.py -- {note}
-input_h5ad: {os.path.abspath(a.h5ad)}
-counts_layer: {counts_pick}
-time_column: {col_name}
+input_h5ad: {q(os.path.abspath(a.h5ad))}
+counts_layer: {q(counts_pick)}
+time_column: {q(col_name)}
 time_points:
 {tp}
 anchor_days: [{', '.join(q(x) for x in anchors)}]
@@ -389,9 +394,8 @@ validate_on: [{', '.join(q(x) for x in held)}]
 predict_days: [{', '.join(q(x) for x in held)}]
 predict_times: []        # real times to generate, in the unit of time_points, e.g. [4, 5, 6]
 output_dir: ./run_mydata
-stack_ckpt: ./Stack-Large/bc_large.ckpt
-stack_genes: ./Stack-Large/basecount_1000per_15000max.pkl
-ziln_dir: {os.path.join(here, 'celllapse')}
+stack_ckpt: {q(ck)}
+stack_genes: {q(sg)}
 # the lines below are the settings of the paper
 cells_per_timepoint: 0
 min_frac_cells_expressed: 0.01

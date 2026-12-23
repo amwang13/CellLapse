@@ -23,12 +23,12 @@ trained.
 | Step | What the paper does, and this pipeline does by default |
 | --- | --- |
 | Encoder input | **Raw integer counts**, every gene of the object. The encoder applies log1p itself. |
-| Encoder context | Stack-Large embeds cells in sets of 256. Cells of the first and last time point go in sets of 128 + 128. Cells of every other time point go in sets of 64 first + 64 last + 128 of their own. A held-out time point never shares a set with another interior time point. Every cell is encoded. |
+| Encoder context | Stack-Large embeds cells in sets of 256. Cells of the first and last time point go in sets of 128 + 128. Cells of every other time point go in sets of 64 first + 64 last + 128 of their own. A held-out time point never shares a set with another interior time point. Every cell is encoded. Sets are drawn with one fixed random stream (seed 42), as in the paper's later encoding script; a time point with fewer cells than its share of a set is repeated to fill it. |
 | Output genes | Genes detected in at least 1% of the **training** cells. Held-out cells do not enter the rule. |
 | Adapter + decoder | 40,000 steps, batch 256. |
 | Latent SDE | 40,000 steps, batch 128, trained between **adjacent** training time points only. |
-| Checkpoint | The one at step 40,000. Held-out time points are scored with it and never choose anything. |
-| Generating a time | Start from the measured cells of the **nearest preceding** training time point (up to 6,000), 80 Euler-Maruyama steps, **one draw per cell** from the zero-inflated log-normal decoder, not rounded. |
+| Checkpoint | The one at step 40,000, the paper's rule for every design in which no second time point is withheld for selection. (In the leave-one-day-out folds of its two organoid courses the paper selected the step on a second withheld day; this pipeline does not select.) Held-out time points are scored and never choose anything. |
+| Generating a time | Start from the measured cells of the **nearest preceding** training time point (up to 6,000, the same cells for every training seed), 80 Euler-Maruyama steps, **one draw per cell** from the zero-inflated log-normal decoder, not rounded. |
 | Labels | None. No cell-type label, target composition or weighting is used anywhere. |
 | Seeds | The paper trains every model three times (42, 43, 44) and reports all three. |
 
@@ -185,8 +185,8 @@ Five stages run in order, and `--only` runs a subset, for example `--only valida
 | `encode` | Chooses the output genes on the training cells and encodes every cell with the frozen encoder, in the paper's sets. | `cache/stack_emb.npy`, `cache/counts.npy`, `cache/meta.csv` (time point and barcode of every cell), `cache/genes.json` |
 | `train` | Trains the adapter and the count decoder on training cells only, 40,000 steps. | `runs/adapter_decoder.pt` |
 | `sde` | Trains the latent SDE between adjacent training time points, 40,000 steps. | `runs/sde/sde_step######.pt`, one every `sde_save_every` |
-| `validate` | Generates each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores it. Chooses nothing. | `runs/chosen.json`, `results/per_gene_heldout_error.csv` |
-| `predict` | The mean profile of each generated cell at each requested time. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv` |
+| `validate` | Generates each held-out time point from its nearest preceding training time point with the checkpoint of the last step, and scores it. Chooses nothing. | `runs/chosen.json` |
+| `predict` | The mean profile of each generated cell at each requested time and at each held-out time point. | `results/predicted.h5ad`, `results/gene_means_by_time.csv`, `results/measured_means.csv`, `results/per_gene_heldout_error.csv` |
 
 `generate_cells.py` then writes the cells themselves; see step 7.
 
@@ -206,11 +206,12 @@ Held-out Pearson at or above `pass_threshold` (0.80) is usable; between that and
 
 **This stage is a quick check on mean expression. It is not how the paper scores a generated
 day.** The paper compares the generated cells with the measured cells of the withheld day as
-populations (Wasserstein distance in 50 principal components, per-gene detection, composition,
-differential expression) and against published methods; `celllapse/paper/interp_score2.py` is
-that scorer. To judge your own run the same way, hold out a time point, run
-`generate_cells.py`, and compare `generated_cells.h5ad` with the measured cells of that time
-point as you would compare two sequenced samples.
+populations: distances between the two sets of cells, per-gene detection and variance, cell
+composition and differential expression, set against published methods (see the paper's
+Methods; `celllapse/paper/interp_score2.py` computes the first round of those read-outs for
+the two organoid courses). To judge your own run the same way, hold out a time point, run
+`generate_cells.py`, which always generates the held-out time point, and compare those cells
+with the cells measured there as you would compare two sequenced samples.
 
 `results/per_gene_heldout_error.csv` carries per-gene numbers. An overall correlation does not
 license a claim about any single gene; check that gene in this file before quoting its curve.
@@ -253,6 +254,9 @@ point the model was trained on.
 | `requested time ... is outside the sequenced range` | The method does not extrapolate. |
 | `sde_step0#####.pt missing` | The sde stage did not reach its last step, or `sde_steps` in the config changed since training. |
 | `... missing -- run the encode stage first` | A later `--only` stage was run before the one it depends on. |
+| `... was made with a different config` | The cache or the model in `output_dir` belongs to another config (other training time points, times, seed or step counts). Rerun from the stage named, or use a new `output_dir`. |
+| `... was written by an earlier version of this pipeline` | The run directory predates this version. Rerun in a new `output_dir`. |
+| `the time point labels ... do not survive being written to the cache` | Labels such as `01` or `3.0` change when stored as text. Rename them, for example `D01`. |
 | `No target genes found in the AnnData object` | Your `var_names` are not human gene symbols, most often Ensembl IDs. |
 | `obs has no column '...'` | `time_column` names a column that is not there. |
 
@@ -288,5 +292,10 @@ weights". The paper's scripts are in `celllapse/paper/`, unedited:
 * `interp_train_r1.py` and `interp_score2.py` check the md5 of
   `$CELLLAPSE_WORK/code/stack_pipeline.py` against `PIPE_MD5` before they run.
   `fetch_weights.py` places that copy for you, from `celllapse/paper/stack_pipeline.py`.
-* Both set `ziln_dir` to `$CELLLAPSE_DATA/differentiation/scripts`, so
-  `celllapse/ziln_calib_model.py` has to be copied there.
+* Both set `ziln_dir` to `$CELLLAPSE_DATA/differentiation/scripts`. `fetch_weights.py` copies
+  `celllapse/ziln_calib_model.py` there when `CELLLAPSE_DATA` is set.
+* `encode_modeC.py` writes `emb_modeC_cpu.npy` or `emb_modeC_cuda.npy`; the scorer reads
+  `emb_modeC.npy`. Rename the one you made.
+* `interp_train_r1.py` trains the SDE only and reuses the adapter and decoder of the earlier
+  run of the same fold. To score a published fold you do not need it: `fetch_weights.py`
+  downloads the adapter, the decoder and the SDE.
